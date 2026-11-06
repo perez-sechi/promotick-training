@@ -6,3 +6,4 @@
 - Nunca datos reales de clientes finales ni credenciales de producción.
 - El piloto es un desarrollo nuevo: sólo datos sintéticos.
 - La IA acompaña y acelera, pero no certifica: una persona revisa y aprueba cada cambio.
+- Aún no hay arquitectura de microservicios definida en Spring Boot, ni i18n ni micro frontends en Angular.
