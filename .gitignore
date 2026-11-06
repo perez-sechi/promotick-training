@@ -1,0 +1,4 @@
+dist/
+piloto.tar.gz
+deployment-result.json
+__pycache__/
