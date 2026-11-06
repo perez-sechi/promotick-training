@@ -1,0 +1,90 @@
+@if (consulta.isLoading()) {
+  <p class="tarjeta" aria-live="polite">Consultando tu nivel…</p>
+} @else if (sinNivel()) {
+  <section class="tarjeta" data-testid="sin-nivel">
+    <h1>Sin nivel</h1>
+    <p>Este participante no tiene nivel en el programa de fidelización.</p>
+    <a routerLink="/">Consultar otro participante</a>
+  </section>
+} @else if (consulta.error()) {
+  <section class="tarjeta" data-testid="error">
+    <h1>No pudimos consultar tu nivel</h1>
+    <p>Inténtalo de nuevo en unos minutos.</p>
+    <button type="button" (click)="consulta.reload()">Reintentar</button>
+  </section>
+} @else if (consulta.value(); as datos) {
+  <section class="tarjeta resumen" data-testid="resumen">
+    <p class="saludo">Hola, {{ datos.nombre }}</p>
+    <h1>
+      Tu nivel es
+      <span class="insignia" [attr.data-nivel]="datos.nivel.codigo" data-testid="nivel">
+        {{ datos.nivel.nombre }}
+      </span>
+    </h1>
+    <p class="puntos">
+      <strong data-testid="puntos">{{ datos.puntos | number: '1.0-0' }}</strong> puntos
+    </p>
+    <p class="nota">
+      Puntos vigentes de los últimos 12 meses, al {{ datos.fechaCalculo | date: 'dd/MM/yyyy' }}.
+    </p>
+
+    <div
+      class="barra"
+      role="progressbar"
+      aria-label="Progreso hacia el siguiente nivel"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      [attr.aria-valuenow]="progreso()"
+    >
+      <div
+        class="barra-relleno"
+        [attr.data-nivel]="datos.nivel.codigo"
+        [style.width.%]="progreso()"
+      ></div>
+    </div>
+
+    @if (datos.siguienteNivel; as siguiente) {
+      <p data-testid="siguiente">
+        Te faltan <strong>{{ datos.puntosParaSiguiente | number: '1.0-0' }}</strong>
+        {{ datos.puntosParaSiguiente | i18nPlural: plural }} para
+        <strong>{{ siguiente.nombre }}</strong
+        >.
+      </p>
+    } @else {
+      <p data-testid="siguiente">Has alcanzado el nivel máximo del programa.</p>
+    }
+  </section>
+
+  <section class="tarjeta">
+    <h2>Tus beneficios</h2>
+    <ul class="beneficios" data-testid="beneficios">
+      @for (beneficio of datos.nivel.beneficios; track beneficio) {
+        <li>{{ beneficio }}</li>
+      }
+    </ul>
+  </section>
+
+  @if (catalogo.hasValue()) {
+    <section class="tarjeta">
+      <h2>Niveles del programa</h2>
+      <ol class="niveles">
+        @for (nivel of catalogo.value(); track nivel.codigo) {
+          <li [class.actual]="nivel.codigo === datos.nivel.codigo" [attr.data-nivel]="nivel.codigo">
+            <span class="insignia" [attr.data-nivel]="nivel.codigo">{{ nivel.nombre }}</span>
+            <span class="rango">
+              @if (nivel.puntosMaximos === null) {
+                Desde {{ nivel.puntosMinimos | number: '1.0-0' }} puntos
+              } @else {
+                {{ nivel.puntosMinimos | number: '1.0-0' }} –
+                {{ nivel.puntosMaximos | number: '1.0-0' }} puntos
+              }
+            </span>
+            @if (nivel.codigo === datos.nivel.codigo) {
+              <span class="marca">Tu nivel</span>
+            }
+          </li>
+        }
+      </ol>
+    </section>
+  }
+}

@@ -1,0 +1,84 @@
+:root {
+  --marca: #5b21b6;
+  --marca-oscuro: #2e0b5c;
+  --texto: #1f1630;
+  --texto-suave: #5f5670;
+  --fondo: #f7f5fb;
+  --fondo-suave: #efe9fa;
+  --borde: #ddd4ec;
+  --bronce: #b8732f;
+  --plata: #8a8a93;
+  --oro: #c9a227;
+
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  color: var(--texto);
+  background: var(--fondo);
+}
+
+body {
+  margin: 0;
+}
+
+.tarjeta {
+  background: #fff;
+  border: 1px solid var(--borde);
+  border-radius: 1rem;
+  padding: 1.5rem;
+  margin: 0;
+}
+
+h2 {
+  margin-top: 0;
+  font-size: 1.1rem;
+}
+
+.nota {
+  color: var(--texto-suave);
+  font-size: 0.9rem;
+}
+
+a {
+  color: var(--marca);
+}
+
+button {
+  font: inherit;
+  font-weight: 600;
+  padding: 0.6rem 1.2rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: var(--marca);
+  color: #fff;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+[data-nivel='BRONCE'] {
+  --color-nivel: var(--bronce);
+}
+
+[data-nivel='PLATA'] {
+  --color-nivel: var(--plata);
+}
+
+[data-nivel='ORO'] {
+  --color-nivel: var(--oro);
+}
+
+.insignia {
+  display: inline-block;
+  padding: 0.2rem 0.9rem;
+  border-radius: 999px;
+  background: var(--color-nivel, var(--marca));
+  color: #fff;
+  font-weight: 600;
+}

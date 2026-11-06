@@ -1,5 +1,57 @@
-.idea
+# Repositorio con tres proyectos: backend/ (Quarkus · Maven), frontend/
+# (Angular · npm) y e2e/ (Playwright · npm). Sus .gitignore propios siguen
+# aplicando; aquí va lo común a todo el repositorio.
+
+# --- Backend: Maven / Quarkus ---------------------------------------------
+target/
+.quarkus/
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+release.properties
+.flattened-pom.xml
+
+# --- Frontend y e2e: Node / Angular ---------------------------------------
+node_modules/
 dist/
-piloto.tar.gz
-deployment-result.json
-__pycache__/
+out-tsc/
+.angular/
+coverage/
+.sass-cache/
+npm-debug.log*
+yarn-error.log*
+
+# --- E2E: Playwright -------------------------------------------------------
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# --- IDEs y editores -------------------------------------------------------
+# IntelliJ (desarrollo remoto): toda la configuración es local de cada uno.
+.idea/
+*.iml
+*.ipr
+*.iws
+.project
+.classpath
+.settings/
+.factorypath
+*.swp
+*.swo
+*~
+
+# --- Claude Code: ficheros personales -------------------------------------
+CLAUDE.local.md
+.claude/settings.local.json
+
+# --- Secretos y entorno local ----------------------------------------------
+.env
+.env.*
+!.env.example
+.certs/
+
+# --- Sistema operativo y logs ----------------------------------------------
+.DS_Store
+Thumbs.db
+*.log
