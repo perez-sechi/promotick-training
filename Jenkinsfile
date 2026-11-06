@@ -10,7 +10,13 @@ pipeline {
   triggers { pollSCM('H/2 * * * *') }
   stages {
     stage('Checkout Bitbucket') {
-      steps { deleteDir(); checkout scm }
+      steps {
+        deleteDir()
+        script {
+          def revision = checkout scm
+          env.GIT_COMMIT = revision.GIT_COMMIT
+        }
+      }
     }
     stage('Compilar y verificar') {
       when { expression { params.ACTION == 'DEPLOY' } }
