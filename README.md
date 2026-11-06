@@ -6,7 +6,9 @@ El pipeline obtiene el código con una clave Bitbucket de solo lectura, compila 
 
 Destino: DEV002, `i-087482b8564ca7045`, Promotick UAT/Virginia. Solo se gestiona el contenedor `promotick-proyecto-piloto`, con CPU máxima 0.25, memoria 128 MiB, filesystem de solo lectura y red Docker propia sin salida. Los contenedores y puertos 9081/9082 de BonoPay se preservan y verifican antes/después de cada operación.
 
-El piloto escucha únicamente en `127.0.0.1:9083` del servidor. No se publica un puerto nuevo a Internet. Un operador con permisos SSM de acceso puede abrir un túnel local a ese puerto; la publicación con dominio/HTTPS queda como integración posterior. La versión y el resultado del despliegue quedan disponibles como artefactos autenticados del build Jenkins.
+La aplicación está publicada en **[https://piloto-sandbox.promotick.dev/](https://piloto-sandbox.promotick.dev/)** y se puede ver desde el navegador sin túnel SSM. El dominio conserva HTTPS y los cambios de main se despliegan desde Jenkins.
+
+El acceso local `127.0.0.1:9083` se conserva para comprobaciones. Un puerto privado adicional conecta el ALB al mismo contenedor mediante un proxy independiente; no se abren los puertos del contenedor a Internet ni se cambia la publicación de BonoPay. La versión y el resultado del despliegue quedan disponibles como artefactos autenticados del build Jenkins.
 
 En **Build with Parameters**, `ACTION=DEPLOY` despliega; `ROLLBACK` vuelve a la versión anterior y `STATUS` consulta el estado. Solo se conservan dos versiones locales. Si falla la comprobación HTTP del nuevo contenedor, el servidor restaura la versión anterior. Una cancelación en Jenkins no interrumpe una operación SSM ya enviada: revisar el resultado antes de reintentar.
 
