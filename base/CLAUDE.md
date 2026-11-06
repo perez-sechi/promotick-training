@@ -1,5 +1,5 @@
 # Base Promotick · Sistemas (v0)
-<!-- Capa de empresa: se importa desde el CLAUDE.md de cada proyecto con @../claude-equipo/base/CLAUDE.md.
+<!-- Capa de empresa: se importa desde el CLAUDE.md de cada proyecto con @../claude-promotick/base/CLAUDE.md.
      La sala la completa en el Lab 1 de la sesión 01 (paso 2) con el barrido del diagnóstico; después sólo
      cambia por pull request. -->
 - Trabajamos sólo con las licencias Team de Claude de Promotick.

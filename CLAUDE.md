@@ -1,5 +1,5 @@
 # Proyecto piloto · Niveles de fidelización (Promotick)
-@../claude-equipo/base/CLAUDE.md
+@../claude-promotick/base/CLAUDE.md
 
 ## Qué es
 - Piloto de la formación en IA. Caso: épica PIL-1, un participante del programa de fidelización consulta su
