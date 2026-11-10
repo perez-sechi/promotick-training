@@ -4,7 +4,7 @@ Caso ilustrativo del piloto: un participante del programa de fidelización de
 Promotick consulta su nivel, los puntos que le faltan para el siguiente y sus
 beneficios. Historias: PIL-12 (consultar nivel), PIL-13 (catálogo de niveles y
 beneficios), PIL-14 (pantalla «Mi nivel»). Criterios de aceptación en
-`qa/casos/`.
+`../../qa/casos`.
 
 ## Reglas de negocio
 

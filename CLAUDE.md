@@ -5,7 +5,7 @@
 - Piloto de la formación en IA. Caso: épica PIL-1, un participante del programa de fidelización consulta su
   nivel, los puntos que le faltan para el siguiente y sus beneficios (historias PIL-12, PIL-13, PIL-14).
 - Reglas: Bronce 0–999, Plata 1.000–4.999, Oro ≥ 5.000; cuentan los puntos de los últimos 12 meses que no han
-  caducado; dado de baja o inexistente → mismo 404. La fuente es `docs/docs/specs/PIL-1-niveles-fidelizacion.md`
+  caducado; dado de baja o inexistente → mismo 404. La fuente es `docs/specs`
   (con sus interpretaciones «a validar con negocio»); los criterios CA-xx, `qa/casos/PIL-*.md`. Si algo no está
   ahí, pregunta: no lo inventes.
 - En funcionalidades nuevas, sigue la arquitectura que ya tiene el proyecto antes de proponer otra.
@@ -16,7 +16,7 @@
 - `backend/`: API Spring Boot 4.1 · Java 25 · H2 (`backend/pom.xml`), en :8080.
 - `frontend/`: Angular 22 (`frontend/package.json`), en :4200 con proxy a :8080 (`frontend/proxy.conf.json`).
 - `e2e/`: Playwright; levanta backend y frontend si no están arrancados (`e2e/playwright.config.ts`).
-- `qa/casos/`: historias, criterios y datos sintéticos. `docs/docs/specs/`: especificación.
+- `qa/casos/`: historias, criterios y datos sintéticos. `docs/specs`: especificación.
 - `docs/ia/`: diagnóstico de la formación. `base/`: capa de empresa. `.claude/rules/`: reglas por ruta.
 
 ## Comandos de prueba (una sola pasada)
