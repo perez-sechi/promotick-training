@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cobertura del administrador</title>
+<link rel="stylesheet" href="_estilo.css">
+<style>
+  .estado { display:inline-block; color:#fff; font-size:10px; font-weight:700;
+    letter-spacing:.04em; border-radius:999px; padding:3px 10px; white-space:nowrap; }
+  .origen { font-size:11.5px; color:var(--text-dim); margin-top:3px;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  .eps { margin:0 0 6px 16px; }
+  .eps li { margin-bottom:3px; }
+  .eps code { font-size:11.5px; }
+  .nota { font-size:12.5px; color:var(--text-dim); }
+  td { font-size:13.5px; }
+</style>
+</head>
+<body>
+<article style="max-width:1060px">
+  <div class="eyebrow">Guía · Auditoría del backoffice</div>
+  <h1>Cobertura del administrador</h1>
+  <p class="lead">Auditoría de los <strong>66 controllers</strong> del backoffice
+  del monolito wilson-ec contra los 5 contratos OpenAPI: 6 funcionalidades ya cubiertas,
+  11 parciales y 28 ausentes al momento de la auditoría.
+  Los huecos de prioridad ALTA fueron contratados en la primera iteración (badge azul);
+  las tandas 1–3 de v0.2 (2026-08-18) contrataron 12 huecos más en los cuatro Cores y
+  descartaron 4 por decisión de negocio (vuelos en la tanda 1; distribuidores,
+  campañas y festividades en las tandas 2–3); la tanda de cierre de reportes (misma fecha)
+  contrató las aceptaciones de TyC como capacidad nueva de plataforma, cerró los exports
+  xlsx pendientes y cubrió el reporte de descuentos vía listRedemptions.
+  Estado actual de las 46 filas: 6 cubiertas v0.1 · 12 contratadas v0.1 · 13 contratadas v0.2 ·
+  1 en backlog · 1 absorbida (ADR-019) · 4 descartadas por ahora · 3 app admin · 6 fuera de alcance.</p>
+
+  <div class="callout">
+    <strong>Leyenda:</strong>
+    <span class="estado" style="background:#2f8132">CUBIERTO v0.1</span> ya estaba en el contrato ·
+    <span class="estado" style="background:#186faf">CONTRATADO HOY</span> hueco ALTA implementado en la primera iteración ·
+    <span class="estado" style="background:#186faf">CONTRATADO v0.2</span> contratado en las tandas de v0.2 (2026-08-18: tandas 1–3 y tanda de cierre de reportes) ·
+    <span class="estado" style="background:#b45309">BACKLOG v0.2</span> pendiente, prioridad media/baja ·
+    <span class="estado" style="background:#7c3aed">ABSORBIDA (ADR-019)</span> resuelta por otro diseño, no requiere contrato propio ·
+    <span class="estado" style="background:#d1d5db;color:#4b5563;text-decoration:line-through">DESCARTADA POR AHORA</span> decisión de negocio, no se contrata ·
+    <span class="estado" style="background:#6b7280">APP ADMIN</span> autorización fina de la app (Microsoft Entra ID + roles de app, no requiere Core) ·
+    <span class="estado" style="background:#9ca3af">FUERA DE ALCANCE</span> módulos de campaña/legacy (ADR-008)
+  </div>
+
+  <table>
+    <tr><th style="width:32%">Funcionalidad (origen monolito)</th><th>Estado</th><th>Destino</th><th>Endpoints propuestos / nota</th></tr>
+    <tr>
+      <td><strong>Reportes de puntos (transacciones, acreditados, descontados, estado de cuenta con columnas dinámicas)</strong><div class='origen'>ReportePuntosController, ReportePuntosAcreditadosController, ReportePuntosDescontadosController, ReporteEstadoCuentaController; sp_participante_estado_cuenta*, sp_reporte_puntos_acreditados_*</div></td>
+      <td><span class='estado' style='background:#186faf'>CONTRATADO HOY</span></td>
+      <td>core-puntos</td>
+      <td><ul class='eps'><li><code>GET /points/reports/movements?type&amp;from&amp;to&amp;page&amp;size — movimientos de TODO el programa (el listMovements actual exige participantId)</code></li><li><code>GET /points/reports/account-statements?cutoffDate&amp;page&amp;size — estado de cuenta consolidado por participante</code></li><li><code>GET en ambos con parámetro format=xlsx (o Accept: …spreadsheetml) para la exportación a Excel</code></li></ul><div class='nota'>GET /points/balance y /points/movements cubren la consulta por participante individual; falta la vista transversal del programa y la exportación.</div></td>
+    </tr>
+<tr>
+      <td><strong>Reportes de canjes y pedidos (pedidos + detalle, productos canjeados, canjes externos, descuentos canjeados)</strong><div class='origen'>ReportePedidoController, ReporteProductosCanjeadosController, ReporteCanjeExternoController, ReporteDescuentoController; sp_reporte_pedido_*, sp_reporte_descuento_*</div></td>
+      <td><span class='estado' style='background:#186faf'>CONTRATADO HOY</span></td>
+      <td>core-puntos</td>
+      <td><ul class='eps'><li><code>GET /points/redemptions?from&amp;to&amp;status&amp;channel&amp;discountId&amp;page&amp;size&amp;format=xlsx — listado paginado de canjes del programa (hoy solo existe GET por redemptionId)</code></li><li><code>GET /points/redemptions/{redemptionId}/items — detalle de líneas del pedido de canje</code></li><li><code>GET /points/reports/redeemed-products?from&amp;to&amp;page&amp;size — agregado de productos canjeados, con format=xlsx</code></li></ul><div class='nota'>El campo channel (API_EXTERNA) del Movement cubre el filtro de canjes externos; solo falta exponerlo como filtro de listado. Tanda de cierre v0.2 (2026-08-18): listRedemptions ganó format=xlsx y el filtro discountId, y el schema Redemption un bloque opcional discount {discountId, code, pointsDiscounted} — con eso sp_reporte_descuento_* queda cubierto por listRedemptions.</div></td>
+    </tr>
+<tr>
+      <td><strong>Mantenimiento de participantes (CRUD, cambio de estado, búsqueda, export)</strong><div class='origen'>ParticipanteController; sp_participante_obtener/_listar/_contar/_actualizar/_actualizar_estado, sp_participante_excel_reporte</div></td>
+      <td><span class='estado' style='background:#186faf'>CONTRATADO HOY</span></td>
+      <td>participantes-membresias</td>
+      <td><ul class='eps'><li><code>GET /participants?query&amp;status&amp;companyId&amp;format=xlsx — exportación del listado (lo único que falta del flujo)</code></li></ul><div class='nota'>POST/GET /participants, GET/PUT /participants/{id} y PATCH /participants/{id}/status cubren todo el mantenimiento; solo falta la exportación a Excel.</div></td>
+    </tr>
+<tr>
+      <td><strong>Aprobación, activación individual y estado de canje del participante</strong><div class='origen'>ParticipanteController (aprobar-participante, actualizar-estado-canje); sp_participante_aprobar, sp_participante_aprobar_by_documento, sp_participante_activacion_individual_obtener, sp_participante_actualizar_estado_canje</div></td>
+      <td><span class='estado' style='background:#186faf'>CONTRATADO HOY</span></td>
+      <td>participantes-membresias</td>
+      <td><ul class='eps'><li><code>POST /participants/{participantId}/approval — aprueba un registro PENDING_ACTIVATION, Idempotency-Key</code></li><li><code>PATCH /participants/{participantId}/redemption-status — habilitar/bloquear canje sin tocar el login (body {enabled, reason})</code></li></ul><div class='nota'>PATCH /status con PENDING_ACTIVATION→ACTIVE cubre parte del flujo, pero la aprobación con auditoría y el flag de canje (independiente del estado de acceso) no existen.</div></td>
+    </tr>
+<tr>
+      <td><strong>Carga masiva de participantes (alta, cambio de estado, activación vía Excel)</strong><div class='origen'>CargaParticipanteController; sp_participante_carga, sp_participante_estado_carga</div></td>
+      <td><span class='estado' style='background:#186faf'>CONTRATADO HOY</span></td>
+      <td>participantes-membresias</td>
+      <td><ul class='eps'><li><code>POST /participants/bulk — multipart file → 202 + batchId, Idempotency-Key (alta masiva con provisión Keycloak asíncrona)</code></li><li><code>POST /participants/status-batches — multipart file → 202 + batchId (estado y activación masivos)</code></li><li><code>GET /participants/bulk/{batchId} y GET /participants/status-batches/{batchId} — estado con errores por fila</code></li></ul><div class='nota'>Mismo patrón bulk de core-puntos/core-catalogo; los errores por fila reemplazan el &#x27;descargar-excel-error&#x27;.</div></td>
+    </tr>
+<tr>
+      <td><strong>Carga de imágenes y PDFs de catálogo (RAR masivo e individual)</strong><div class='origen'>CargaImagenController, CargaPdfController, ProductoController cargar-imagenes</div></td>
+      <td><span class='estado' style='background:#186faf'>CONTRATADO HOY</span></td>
+      <td>core-catalogo</td>
+      <td><ul class='eps'><li><code>POST /catalogs/{catalogId}/assets — multipart (imagen o PDF individual) → 201 con URL del asset, Idempotency-Key</code></li><li><code>POST /catalogs/{catalogId}/asset-batches — multipart (RAR/ZIP) → 202 + batchId</code></li><li><code>GET /catalogs/{catalogId}/asset-batches/{batchId} — estado con errores por archivo</code></li></ul><div class='nota'>Los schemas de producto solo aceptan URLs (images[]); no existe endpoint de subida de binarios, que es operación diaria del admin de catálogo.</div></td>
+    </tr>
+<tr>
+      <td><strong>Categorías del catálogo (CRUD, imágenes, estado, export)</strong><div class='origen'>CategoriaController; sp_categoria_listar/_registrar, sp_subcategoria_*, sp_categorias_orden, sp_categorias_excel_reporte</div></td>
+      <td><span class='estado' style='background:#186faf'>CONTRATADO HOY</span></td>
+      <td>core-catalogo</td>
+      <td><ul class='eps'><li><code>Añadir imageUrl y status al schema Category</code></li><li><code>PATCH /catalogs/{catalogId}/categories/{categoryId}/status — activar/desactivar sin borrar</code></li><li><code>GET /catalogs/{catalogId}/categories?format=xlsx — exportación</code></li></ul><div class='nota'>Árbol, creación, edición y reordenamiento (sortOrder) ya cubiertos; faltan imagen, estado y export.</div></td>
+    </tr>
+<tr>
+      <td><strong>Merchandising del catálogo (productos destacados, en promoción, novedosos)</strong><div class='origen'>ProductoDestacadoController, ProductoPromocionController; sp_producto_destacado_*, sp_producto_promocion_*, sp_producto_novedoso_*</div></td>
+      <td><span class='estado' style='background:#186faf'>CONTRATADO HOY</span></td>
+      <td>core-catalogo</td>
+      <td><ul class='eps'><li><code>GET /catalogs/{catalogId}/featured-products?page&amp;size</code></li><li><code>PUT /catalogs/{catalogId}/featured-products/{productId} — idempotente; DELETE para quitar</code></li><li><code>GET /catalogs/{catalogId}/promoted-products + PUT/DELETE .../{productId}</code></li><li><code>GET /catalogs/{catalogId}/products?sort=newest — cubre &#x27;novedosos&#x27; como orden, sin colección aparte</code></li></ul><div class='nota'>regularPoints ya permite mostrar precio de promoción; faltan las colecciones curadas que el admin gestiona a diario.</div></td>
+    </tr>
+<tr>
+      <td><strong>Descuentos/beneficios canjeables por catálogo (CRUD + estado)</strong><div class='origen'>DescuentoController; sp_descuento_listar/_actualizar/_estado_actualizar</div></td>
+      <td><span class='estado' style='background:#186faf'>CONTRATADO HOY</span></td>
+      <td>core-catalogo</td>
+      <td><ul class='eps'><li><code>GET /catalogs/{catalogId}/discounts?status&amp;page&amp;size</code></li><li><code>POST /catalogs/{catalogId}/discounts — Idempotency-Key (vigencia, puntos, condiciones)</code></li><li><code>PUT /catalogs/{catalogId}/discounts/{discountId}</code></li><li><code>PATCH /catalogs/{catalogId}/discounts/{discountId}/status</code></li></ul><div class='nota'>El canje del descuento debita vía core-puntos (origin CANJE_NORMAL con reference); la definición del beneficio vive en el catálogo.</div></td>
+    </tr>
+<tr>
+      <td><strong>Banners web, banners flotantes y popups por segmento</strong><div class='origen'>BannerWebController, BannerFlotanteController, PopupWebController; sp_banner_*, sp_catalogo_popup_actualizar, sp_catalogo_banner_flotante_actualizar</div></td>
+      <td><span class='estado' style='background:#186faf'>CONTRATADO HOY</span></td>
+      <td>core-programa</td>
+      <td><ul class='eps'><li><code>GET /programs/{programId}/banners?placement=HOME|FLOATING|POPUP&amp;status&amp;page&amp;size</code></li><li><code>POST /programs/{programId}/banners — Idempotency-Key (imagen, orden, vigencia, segmentId opcional)</code></li><li><code>PUT /programs/{programId}/banners/{bannerId} y PATCH .../status</code></li><li><code>POST /programs/{programId}/banner-assets — multipart → 201 con URL (subida de imágenes)</code></li></ul><div class='nota'>BrandingTheme solo trae welcomeImageUrl y popupImageUrl como campos únicos; falta el CRUD con orden, vigencia, estado y targeting por segmento.</div></td>
+    </tr>
+<tr>
+      <td><strong>FAQs de la web (CRUD + export)</strong><div class='origen'>ReporteFaqController; FaqDaoImpl.listarFaq</div></td>
+      <td><span class='estado' style='background:#186faf'>CONTRATADO HOY</span></td>
+      <td>core-programa</td>
+      <td><ul class='eps'><li><code>GET /programs/{programId}/faqs?status&amp;page&amp;size&amp;format=xlsx</code></li><li><code>POST /programs/{programId}/faqs — Idempotency-Key</code></li><li><code>PUT /programs/{programId}/faqs/{faqId} y DELETE /programs/{programId}/faqs/{faqId}</code></li></ul><div class='nota'>Contenido configurable del programa; publicar program.content.updated.v1 para refrescar caché de las webs.</div></td>
+    </tr>
+<tr>
+      <td><strong>Términos y condiciones por catálogo (CRUD + export)</strong><div class='origen'>ReporteTycController; TycDaoImpl.listarTyc, sp_tyc_actualizar</div></td>
+      <td><span class='estado' style='background:#186faf'>CONTRATADO HOY</span></td>
+      <td>core-programa</td>
+      <td><ul class='eps'><li><code>GET /programs/{programId}/terms?catalogId&amp;status&amp;page&amp;size&amp;format=xlsx</code></li><li><code>POST /programs/{programId}/terms — Idempotency-Key, versionado (los TyC aceptados no se editan en sitio)</code></li><li><code>PUT /programs/{programId}/terms/{termId} y DELETE /programs/{programId}/terms/{termId}</code></li></ul><div class='nota'>Mantener el vínculo opcional a catalogId como en el monolito (TyC por catálogo).</div></td>
+    </tr>
+<tr>
+      <td><strong>Carga masiva de descuentos/débitos manuales de puntos</strong><div class='origen'>CargaPuntoController (modo descuento); sp_carga_puntos_excel</div></td>
+      <td><span class='estado' style='background:#186faf'>CONTRATADO v0.2</span></td>
+      <td>core-puntos</td>
+      <td><ul class='eps'><li><code>POST /points/redemption-batches (createRedemptionBatch) — débito masivo (CANJE_MANUAL) vía multipart file → 202 + batchId, con Idempotency-Key</code></li><li><code>GET /points/redemption-batches/{batchId} (getRedemptionBatchStatus) — estado del lote con errores por fila</code></li></ul><div class='nota'>Path final: redemption-batches — la propuesta /points/redemptions/bulk colisionaba con /points/redemptions/{redemptionId} (regla literal-vs-variable). Autorización: solo Admin bespoke y Admin SaaS.</div></td>
+    </tr>
+<tr>
+      <td><strong>Carga masiva de acciones que acreditan puntos</strong><div class='origen'>CargaAccionesController; sp_acciones_listar</div></td>
+      <td><span class='estado' style='background:#186faf'>CONTRATADO v0.2</span></td>
+      <td>core-puntos</td>
+      <td><ul class='eps'><li><code>Sin operaciones nuevas: Reference.type ya incluye ACTION en el enum</code></li><li><code>POST /points/accruals/bulk — se reutiliza el bulk existente con columna referenceType=ACTION</code></li></ul><div class='nota'>Se mantiene el REQUIERE VALIDACIÓN de la semántica exacta de las acciones con negocio (¿siempre acreditan puntos?). Autorización: solo Admin bespoke y Admin SaaS.</div></td>
+    </tr>
+<tr>
+      <td><strong>Mantenimiento de cargas acreditadas (editar/borrar ventas, acciones — reverso de carga)</strong><div class='origen'>ReporteVentasController (editar-venta, borrar-ventas), ReporteAccionesController (editar, borrar)</div></td>
+      <td><span class='estado' style='background:#186faf'>CONTRATADO v0.2</span></td>
+      <td>core-puntos</td>
+      <td><ul class='eps'><li><code>POST /points/movements/{movementId}/reversal (reverseMovement) — genera REVERCION_CARGA con motivo, Idempotency-Key obligatoria (simétrico al reversal de canje ya contratado)</code></li></ul><div class='nota'>&#x27;Editar una venta&#x27; se modela como reverso + nueva acumulación (inmutabilidad del ledger). Autorización: solo Admin bespoke y Admin SaaS. El reporte de ventas dedicado (ReporteVentasController como listado con montos monetarios) quedó DESCARTADO por decisión del 2026-08-18: el reportMovements genérico lo reemplaza — no se agrega filtro por referenceType ni metadata de montos.</div></td>
+    </tr>
+<tr>
+      <td><strong>Gestión de pedidos Netsuite (listar errores, detalle, actualizar, reenviar)</strong><div class='origen'>PedidoNetsuiteController; sp_pedido_netsuite_error_listar/_contar/_actualizar/_reenvio; CronController netsuite/reenvio</div></td>
+      <td><span class='estado' style='background:#b45309'>BACKLOG v0.2</span></td>
+      <td>core-puntos</td>
+      <td><ul class='eps'><li><code>GET /points/netsuite/orders?status=ERROR&amp;from&amp;to&amp;page&amp;size</code></li><li><code>GET /points/netsuite/orders/{orderId}</code></li><li><code>PUT /points/netsuite/orders/{orderId} — corregir datos antes del reenvío</code></li><li><code>POST /points/netsuite/orders/{orderId}/resend — 202, Idempotency-Key obligatoria</code></li></ul><div class='nota'>El evento points.redeemed.v1 ya alimenta al Netsuite Consumer; falta la superficie de gestión de errores/reintentos para el admin.</div></td>
+    </tr>
+<tr>
+      <td><strong>Procesos programados de puntos (cierre de periodo, vencimiento, envío de estado de cuenta, cargas automáticas)</strong><div class='origen'>CronController (cierrePeriodo, vencimiento, estado-cuenta, carga/participantes, carga/ventas); sp_participante_estado_cuenta_cron</div></td>
+      <td><span class='estado' style='background:#186faf'>CONTRATADO v0.2</span></td>
+      <td>core-puntos</td>
+      <td><ul class='eps'><li><code>POST /points/job-runs (createJobRun) — body jobType: PERIOD_CLOSURE | POINTS_EXPIRATION | ACCOUNT_STATEMENTS → 202 + runId, Idempotency-Key</code></li><li><code>GET /points/job-runs (listJobRuns) — historial paginado de corridas</code></li><li><code>GET /points/job-runs/{runId} (getJobRun) — estado de una corrida</code></li></ul><div class='nota'>Diseño final: la propuesta /points/jobs/{tipo} colisionaba con /points/jobs/{jobId}; un solo recurso job-runs con jobType en el body, y además agrega historial de corridas. Autorización: solo Admin bespoke y Admin SaaS.</div></td>
+    </tr>
+<tr>
+      <td><strong>Configuración de vencimiento de puntos y mails de caducidad</strong><div class='origen'>FechaVencimientoController, EnvioMailCaducidadController</div></td>
+      <td><span class='estado' style='background:#186faf'>CONTRATADO v0.2</span></td>
+      <td>core-puntos</td>
+      <td><ul class='eps'><li><code>GET /points/expiration-policy (getExpirationPolicy)</code></li><li><code>PUT /points/expiration-policy (updateExpirationPolicy) — regla de vencimiento (fecha fija anual / vigencia móvil en meses / sin vencimiento) + calendario de recordatorios de caducidad (días de anticipación)</code></li></ul><div class='nota'>El Balance ya expone &#x27;expired&#x27; y el MovementType VENCIMIENTO existe; este recurso configura la política. Autorización: solo Admin bespoke y Admin SaaS.</div></td>
+    </tr>
+<tr>
+      <td><strong>Aceleradores de puntos (campañas multiplicadoras)</strong><div class='origen'>AceleradorWebController; sp_acelerador_listar/_actualizar</div></td>
+      <td><span class='estado' style='background:#186faf'>CONTRATADO v0.2</span></td>
+      <td>core-puntos</td>
+      <td><ul class='eps'><li><code>GET /points/accelerators (listAccelerators)</code></li><li><code>POST /points/accelerators (createAccelerator) — Idempotency-Key, factor multiplicador + vigencia + alcance opcional (catálogos/Empresas/tipos de referencia)</code></li><li><code>PUT /points/accelerators/{acceleratorId} (updateAccelerator)</code></li><li><code>PATCH /points/accelerators/{acceleratorId}/status (changeAcceleratorStatus)</code></li></ul><div class='nota'>Sin alcance = aplica a todo el programa. La regla multiplicadora es del dominio de puntos; los banners/imágenes del acelerador se resuelven en la fila de banners de core-programa. Autorización: solo Admin bespoke y Admin SaaS.</div></td>
+    </tr>
+<tr>
+      <td style="opacity:.6"><strong style="text-decoration:line-through;text-decoration-thickness:1px">Registro manual de vuelos que acreditan puntos</strong><div class='origen'>VueloController (usa CargaPuntos y mail de vuelo)</div></td>
+      <td><span class='estado' style='background:#d1d5db;color:#4b5563;text-decoration:line-through'>DESCARTADA POR AHORA</span></td>
+      <td style="opacity:.6">core-puntos</td>
+      <td style="opacity:.6"><div class='nota'>Decisión del 2026-08-18: no va por ahora; el valor FLIGHT se elimina de Reference.type y no se contrata nada de vuelos. Si se retoma, es Reference.type=FLIGHT + mail de vuelo (plantilla en el Mailing Consumer sobre points.accrued.v1).</div></td>
+    </tr>
+<tr>
+      <td><strong>Carga masiva de direcciones y catálogo de ubigeo</strong><div class='origen'>CargaDireccionController; sp_direcciones_carga, sp_ubigeos_listar, sp_zona_listar, sp_tipo_vivienda_listar</div></td>
+      <td><span class='estado' style='background:#186faf'>CONTRATADO v0.2</span></td>
+      <td>participantes-membresias</td>
+      <td><ul class='eps'><li><code>Bloque address (ubigeoId, street, reference, housingType CASA|DEPARTAMENTO|OFICINA|OTRO) en Participant, ParticipantUpdate y MyProfileUpdate — el participante la edita en Mi perfil</code></li><li><code>GET /geo/ubigeos?parentId&amp;page&amp;size (listUbigeos) — jerarquía departamento→provincia→distrito, ids código INEI; maestro de plataforma (seed, sin escritura de admin)</code></li><li><code>POST /address-batches (createAddressBatch) — multipart file → 202 + batchId, Idempotency-Key</code></li><li><code>GET /address-batches/{batchId} (getAddressBatchStatus) — estado con errores por fila</code></li></ul><div class='nota'>Path final: /address-batches — la propuesta /participants/address-batches colisionaba con /participants/{participantId} (regla literal-vs-variable). listUbigeos también lo consume la web (dropdowns de dirección); los batches son solo Admin bespoke y Admin SaaS.</div></td>
+    </tr>
+<tr>
+      <td><strong>Recomendados/referidos (carga de estados y reporte)</strong><div class='origen'>CargaRecomendadosController, ReporteRecomendadoController; sp_recomendado_estado_carga, sp_reporte_recomendado_*</div></td>
+      <td><span class='estado' style='background:#186faf'>CONTRATADO v0.2</span></td>
+      <td>participantes-membresias</td>
+      <td><ul class='eps'><li><code>POST /referrals (createReferral) — Idempotency-Key; email o phone requerido; en la web el referrerId lo fuerza el Gateway</code></li><li><code>GET /referrals?status&amp;from&amp;to&amp;referrerId&amp;page&amp;size&amp;format=xlsx (listReferrals) — la web solo ve los propios (self-scope)</code></li><li><code>PATCH /referrals/{referralId}/status (changeReferralStatus) — body {status, note?}</code></li><li><code>POST /referral-status-batches (createReferralStatusBatch) + GET /referral-status-batches/{batchId} (getReferralStatusBatchStatus) — cambio masivo de estados por Excel</code></li></ul><div class='nota'>Path final: /referral-status-batches — la propuesta /referrals/status-batches colisionaba con /referrals/{referralId}, mismo patrón que participant-status-batches. Estados REGISTERED → CONTACTED → CONVERTED | DISCARDED; REQUIERE VALIDACIÓN de negocio el ciclo exacto y si el referrer gana puntos al convertir (si acredita, la regla vive en core-puntos). El flag &#x27;referrals&#x27; ya existe en ModuleFlags de core-programa.</div></td>
+    </tr>
+<tr>
+      <td><strong>Catálogos maestros de segmentación (concesionarios, brokers, regionales, zonas, tipos/categorías de participante)</strong><div class='origen'>sp_concesionarios_listar, sp_broker_listar, sp_regional_listar, sp_tipo_participante_listar, sp_categoria_participante_listar</div></td>
+      <td><span class='estado' style='background:#7c3aed'>ABSORBIDA (ADR-019)</span></td>
+      <td>participantes-membresias</td>
+      <td><div class='nota'>Absorbida por ADR-019: los maestros se modelan como campos SELECT dinámicos del esquema de perfil, con opciones cargadas a mano (inline en PUT /profile-schemas/{catalogId}) o por Excel (POST .../fields/{fieldKey}/option-batches). Ya no requiere contrato propio de /segmentation/*.</div></td>
+    </tr>
+<tr>
+      <td><strong>Segmentos de participantes (targeting de banners/popups)</strong><div class='origen'>SegmentoController; usado por BannerFlotante/PopupWeb</div></td>
+      <td><span class='estado' style='background:#186faf'>CONTRATADO v0.2</span></td>
+      <td>participantes-membresias</td>
+      <td><ul class='eps'><li><code>GET /segments?status&amp;page&amp;size (listSegments)</code></li><li><code>POST /segments (createSegment) — Idempotency-Key</code></li><li><code>PUT /segments/{segmentId} (updateSegment)</code></li><li><code>PATCH /segments/{segmentId}/status (changeSegmentStatus) — ACTIVE/ARCHIVED, nunca DELETE</code></li><li><code>GET /segments/{segmentId}/members?page&amp;size (listSegmentMembers) — membresía evaluada HOY, paginada</code></li></ul><div class='nota'>Alineado con ADR-019: criteria = {catalogIds?, companyIds?, fieldCriteria: [{fieldKey, values[]}]} en AND, sobre los campos dinámicos del esquema de perfil (nunca sobre el schema Segmentation, deprecated); la membresía se computa dinámicamente (no hay carga de miembros por Excel). Los banners/popups de core-programa referencian estos segmentos vía segmentIds. Autorización: solo Admin bespoke y Admin SaaS. Tanda de cierre v0.2: listSegmentMembers ganó format=xlsx.</div></td>
+    </tr>
+<tr>
+      <td><strong>Aceptaciones de TyC (evidencia legal de quién aceptó qué versión y cuándo)</strong><div class='origen'>ReporteTycController (parcial; el monolito NO registraba aceptaciones — capacidad nueva de plataforma)</div></td>
+      <td><span class='estado' style='background:#186faf'>CONTRATADO v0.2</span></td>
+      <td>participantes-membresias</td>
+      <td><ul class='eps'><li><code>POST /term-acceptances (recordTermAcceptance) — la web registra la aceptación del participante: termId + termVersion + ip/userAgent como evidencia; repetir la misma aceptación es idempotente</code></li><li><code>GET /term-acceptances?participantId&amp;termId&amp;from&amp;to&amp;page&amp;size&amp;format=xlsx (listTermAcceptances) — reporte auditable; el participante web solo ve las suyas</code></li></ul><div class='nota'>Contratado en la tanda de cierre de reportes de v0.2 (2026-08-18). Motivación: la setting redemption.termsRequired exige aceptar el TyC antes de canjear, pero nada registraba la aceptación (hueco de plataforma, no del monolito).</div></td>
+    </tr>
+<tr>
+      <td><strong>Marcas del catálogo (CRUD, estado, export)</strong><div class='origen'>MarcaController; sp_marca_* y MarcaDaoImpl</div></td>
+      <td><span class='estado' style='background:#186faf'>CONTRATADO v0.2</span></td>
+      <td>core-catalogo</td>
+      <td><ul class='eps'><li><code>GET /brands?query&amp;status&amp;page&amp;size&amp;format=xlsx (listBrands)</code></li><li><code>POST /brands (createBrand) — Idempotency-Key</code></li><li><code>PUT /brands/{brandId} (updateBrand)</code></li><li><code>PATCH /brands/{brandId}/status (changeBrandStatus) — ACTIVE/INACTIVE, nunca DELETE</code></li><li><code>brandId (nullable) agregado a Product/ProductCreate/ProductUpdate; el string libre brand queda deprecated con nota de migración (se elimina en versión mayor)</code></li></ul><div class='nota'>Se mantiene el REQUIERE VALIDACIÓN de quién administra marcas en el modelo SaaS (el CRUD quedó contratado por decisión del usuario). La lectura de marcas también la consumen la web y la Consola; las escrituras son coherentes con productos (ADM, SAAS, CON).</div></td>
+    </tr>
+<tr>
+      <td style="opacity:.6"><strong style="text-decoration:line-through;text-decoration-thickness:1px">Distribuidores (CRUD, estado, export)</strong><div class='origen'>DistribuidorController; sp_distribuidor_listar, DistribuidorDaoImpl</div></td>
+      <td><span class='estado' style='background:#d1d5db;color:#4b5563;text-decoration:line-through'>DESCARTADA POR AHORA</span></td>
+      <td style="opacity:.6">core-catalogo</td>
+      <td style="opacity:.6"><div class='nota'>Decisión del 2026-08-18: no se contrata el CRUD de distribuidores. Si se necesita segmentar por distribuidor, se modela como un campo SELECT dinámico del esquema de perfil (ADR-019), no como maestro propio.</div></td>
+    </tr>
+<tr>
+      <td><strong>Reportes de navegación de catálogo (productos y categorías más visitados)</strong><div class='origen'>ReporteProductosVisitadosController, ReporteCategoriasVisitadasController; sp_producto_visitados_listar</div></td>
+      <td><span class='estado' style='background:#186faf'>CONTRATADO v0.2</span></td>
+      <td>core-catalogo</td>
+      <td><ul class='eps'><li><code>GET /catalogs/{catalogId}/reports/product-visits?from&amp;to&amp;page&amp;size&amp;format=xlsx (reportProductVisits)</code></li><li><code>GET /catalogs/{catalogId}/reports/category-visits?from&amp;to&amp;page&amp;size&amp;format=xlsx (reportCategoryVisits)</code></li></ul><div class='nota'>La ingesta NO es API síncrona: las webs (vía su BFF) publican el evento catalog.product.viewed.v1 en Kafka y el Core lo agrega (near-real-time, minutos de rezago). Autorización: solo Admin bespoke y Admin SaaS.</div></td>
+    </tr>
+<tr>
+      <td style="opacity:.6"><strong style="text-decoration:line-through;text-decoration-thickness:1px">Campañas del programa (CRUD, vigencia, estado)</strong><div class='origen'>CampaniaController; sp_campania_listar/_actualizar/_estado_actualizar, CampaniaDaoImpl</div></td>
+      <td><span class='estado' style='background:#d1d5db;color:#4b5563;text-decoration:line-through'>DESCARTADA POR AHORA</span></td>
+      <td style="opacity:.6">core-programa</td>
+      <td style="opacity:.6"><div class='nota'>Decisión del 2026-08-18: no se contrata el CRUD de campañas. El feature-flag &#x27;campaigns&#x27; de ModuleFlags queda; el vocabulario Reference.type CAMPAIGN de core-puntos queda (referencia externa).</div></td>
+    </tr>
+<tr>
+      <td style="opacity:.6"><strong style="text-decoration:line-through;text-decoration-thickness:1px">Festividades y mensajes/plantillas del programa (incl. saludos de cumpleaños)</strong><div class='origen'>FestividadesDaoImpl, MensajeDaoImpl, CronController (cumpleaños/festividades); sp_cumpleanos_listar</div></td>
+      <td><span class='estado' style='background:#d1d5db;color:#4b5563;text-decoration:line-through'>DESCARTADA POR AHORA</span></td>
+      <td style="opacity:.6">core-programa</td>
+      <td style="opacity:.6"><div class='nota'>Decisión del 2026-08-18: se descarta solo el CRUD del calendario de festividades. Las plantillas de mailing BIRTHDAY y FESTIVITY ya contratadas SE MANTIENEN; el disparador de los saludos queda pendiente de diseño si se retoma.</div></td>
+    </tr>
+<tr>
+      <td><strong>Analítica de visitas a la web (dashboard de inicio + reporte de visitas)</strong><div class='origen'>InicioController (obtenerGraficoVisitas), ReporteVisitasController; sp_dashboard, sp_visitas_grafico, sp_reporte_visitas_*</div></td>
+      <td><span class='estado' style='background:#186faf'>CONTRATADO v0.2</span></td>
+      <td>core-programa</td>
+      <td><ul class='eps'><li><code>GET /programs/{programId}/reports/visits?from&amp;to&amp;page&amp;size&amp;format=xlsx (reportVisits) — detalle de visitas</code></li><li><code>GET /programs/{programId}/reports/visit-summary?from&amp;to&amp;granularity=DAY|WEEK|MONTH (reportVisitSummary) — serie temporal del gráfico del dashboard</code></li></ul><div class='nota'>Path final: /reports/visit-summary — la propuesta /reports/visits/summary mezclaba el recurso con un sub-literal del listado. La ingesta NO es API síncrona: la web/BFF publica web.visit.v1 (sesión, dominio, canal) en Kafka y el Core lo agrega. Se mantiene el REQUIERE VALIDACIÓN: candidato a un servicio de analítica dedicado si el volumen crece. Autorización: solo Admin bespoke y Admin SaaS.</div></td>
+    </tr>
+<tr>
+      <td><strong>Carga masiva de puntos (acreditaciones vía Excel)</strong><div class='origen'>CargaPuntoController; sp_carga_puntos_excel</div></td>
+      <td><span class='estado' style='background:#2f8132'>CUBIERTO v0.1</span></td>
+      <td>core-puntos</td>
+      <td><div class='nota'>Cubierto por POST /points/accruals/bulk (multipart file → 202 + batchId) y GET /points/accruals/bulk/{batchId}; los errores por fila del batch reemplazan el &#x27;descargar-excel-error&#x27; legacy.</div></td>
+    </tr>
+<tr>
+      <td><strong>Carga masiva de ventas que acreditan puntos</strong><div class='origen'>CargaVentaController; sp_carga_ventas_excel_v2</div></td>
+      <td><span class='estado' style='background:#2f8132'>CUBIERTO v0.1</span></td>
+      <td>core-puntos</td>
+      <td><div class='nota'>La nota de migración de POST /points/accruals/bulk cita explícitamente sp_carga_ventas_excel_v2; la venta se modela como acumulación con Reference (type INVOICE/ORDER). El mantenimiento posterior va en la fila de reversos de carga.</div></td>
+    </tr>
+<tr>
+      <td><strong>Mantenimiento de productos del catálogo (CRUD, stock, estado, asignación a catálogos)</strong><div class='origen'>ProductoController; sp_producto_listar/_registrar/_actualizar, sp_producto_catalogo_*, sp_producto_catalogo_stock_actualizar</div></td>
+      <td><span class='estado' style='background:#2f8132'>CUBIERTO v0.1</span></td>
+      <td>core-catalogo</td>
+      <td><div class='nota'>Cubierto por GET/POST /catalogs/{catalogId}/products, GET/PUT .../{productId}, PATCH .../status y PUT .../stock. La asignación multi-catálogo se modela creando el producto en cada catálogo. Pendiente menor: tags de producto (sp_tag_producto_listar) no modelados.</div></td>
+    </tr>
+<tr>
+      <td><strong>Carga masiva de productos vía Excel</strong><div class='origen'>CargaProductoController; sp_producto_registrar/_actualizar</div></td>
+      <td><span class='estado' style='background:#2f8132'>CUBIERTO v0.1</span></td>
+      <td>core-catalogo</td>
+      <td><div class='nota'>Cubierto por POST /catalogs/{catalogId}/product-batches (202 + batchId) y GET .../product-batches/{batchId}; la nota de migración del contrato cita explícitamente a CargaProductoController.</div></td>
+    </tr>
+<tr>
+      <td><strong>Sincronización de catálogo desde ERP externo</strong><div class='origen'>sp_marca/categoria/producto/campania_actualizar_integration, sp_producto_catalogo_registrar_integration, sp_restaurar_productos</div></td>
+      <td><span class='estado' style='background:#2f8132'>CUBIERTO v0.1</span></td>
+      <td>core-catalogo</td>
+      <td><div class='nota'>El contrato indica que la integración ERP legacy está muerta en código y que POST /catalogs/{catalogId}/product-batches es la vía única de sincronización; para integraciones futuras server-to-server se usaría el mismo batch vía api-gateway.</div></td>
+    </tr>
+<tr>
+      <td><strong>Configuración general del programa (branding, imágenes de marca, módulos habilitados, estado)</strong><div class='origen'>sp_configuracion_web_actualizar, sp_catalogo_actualizar, sp_catalogo_estado_actualizar (flags view*/tiene*)</div></td>
+      <td><span class='estado' style='background:#2f8132'>CUBIERTO v0.1</span></td>
+      <td>core-programa</td>
+      <td><div class='nota'>Cubierto por PUT /programs/{programId}/branding, PUT /programs/{programId}/modules y PATCH /programs/{programId}/status; el contrato absorbe explícitamente los ~15 flags view*/tiene* de la entidad Catalogo (ADR-006).</div></td>
+    </tr>
+<tr>
+      <td><strong>Usuarios administradores del backoffice (CRUD + estado)</strong><div class='origen'>UsuarioController; sp_usuario_listar/_actualizar</div></td>
+      <td><span class='estado' style='background:#6b7280'>APP ADMIN (SIN CONTRATO)</span></td>
+      <td>app-admin (sin contrato)</td>
+      <td><div class='nota'>Los admins se autentican con Microsoft Entra ID (Authorization Code federado vía Gateway): el alta/baja de identidades se gestiona en Entra ID, no en una API de la plataforma; la app admin solo mapea la identidad a sus roles.</div></td>
+    </tr>
+<tr>
+      <td><strong>Roles, menús y permisos del backoffice</strong><div class='origen'>RolController; sp_rol_*, sp_menu_listar*, sp_rol_url_listar</div></td>
+      <td><span class='estado' style='background:#6b7280'>APP ADMIN (SIN CONTRATO)</span></td>
+      <td>app-admin (sin contrato)</td>
+      <td><div class='nota'>La autorización fina (qué menús/acciones ve cada rol) es responsabilidad de la app admin, apoyada en grupos/claims de Microsoft Entra ID; no corresponde a ningún core.</div></td>
+    </tr>
+<tr>
+      <td><strong>Login del backoffice y perfil del administrador (cambio de clave)</strong><div class='origen'>LoginController, PerfilController; sp_usuario_autenticar</div></td>
+      <td><span class='estado' style='background:#6b7280'>APP ADMIN (SIN CONTRATO)</span></td>
+      <td>app-admin (sin contrato)</td>
+      <td><div class='nota'>Reemplazado por el flujo Authorization Code federado con Microsoft Entra ID descrito en el contrato del api-gateway; el cambio de clave desaparece (lo gobierna Entra ID). No requiere endpoints propios.</div></td>
+    </tr>
+<tr>
+      <td><strong>Usuarios y participantes de prueba</strong><div class='origen'>UsuarioPruebaController; sp_usuario_prueba_*, sp_participante_prueba_registrar</div></td>
+      <td><span class='estado' style='background:#9ca3af'>FUERA DE ALCANCE</span></td>
+      <td>fuera-de-alcance</td>
+      <td><div class='nota'>Fuera de alcance por definición; en la nueva plataforma se cubre con tenants/entornos de prueba, no con usuarios especiales en producción.</div></td>
+    </tr>
+<tr>
+      <td><strong>Capacitaciones (CRUD, preguntas/respuestas, recursos, reporte y puntos por capacitación)</strong><div class='origen'>CapacitacionAdminController, CapacitacionPreguntaAdminController, CapacitacionRecursoAdminController, CapacitacionReporteController; sp_capacitacion_admin_*, sp_capacitacion_participante_registrar_puntos, sp_reporte_capacitacion_*</div></td>
+      <td><span class='estado' style='background:#9ca3af'>FUERA DE ALCANCE</span></td>
+      <td>fuera-de-alcance</td>
+      <td><div class='nota'>Fuera de alcance como módulo; la acreditación de puntos por capacitación ya está contemplada en core-puntos (Reference.type TRAINING y nota de migración de /points/accruals), y el flag &#x27;training&#x27; existe en ModuleFlags.</div></td>
+    </tr>
+<tr>
+      <td><strong>Metas de participantes (carga masiva, reporte y metas trimestrales)</strong><div class='origen'>CargaMetaController, ReporteMetasController; sp_meta_trimestral_listar/_contar, sp_participante_porcentaje</div></td>
+      <td><span class='estado' style='background:#9ca3af'>FUERA DE ALCANCE</span></td>
+      <td>fuera-de-alcance</td>
+      <td><div class='nota'>Fuera de alcance por definición de la matriz (el flag &#x27;goals&#x27; ya existe en ModuleFlags de core-programa para cuando se retome).</div></td>
+    </tr>
+<tr>
+      <td><strong>Campaña Mundial (consolidado, estado de cuenta, polla, pronósticos, ranking, trivias)</strong><div class='origen'>ReporteMundialConsolidado/EC/Polla/Pronostico/Ranking/TriviaController; sp_reporte_mundial_*</div></td>
+      <td><span class='estado' style='background:#9ca3af'>FUERA DE ALCANCE</span></td>
+      <td>fuera-de-alcance</td>
+      <td><div class='nota'>Gamificación de campaña puntual del cliente wilson-ec; fuera de alcance de la plataforma.</div></td>
+    </tr>
+<tr>
+      <td><strong>Encuestas (reportes de respuestas y encuestas a empleados)</strong><div class='origen'>ReporteEncuestaController, ReporteEncuestaEmpleadoController; sp_encuesta_detalle_*</div></td>
+      <td><span class='estado' style='background:#9ca3af'>FUERA DE ALCANCE</span></td>
+      <td>fuera-de-alcance</td>
+      <td><div class='nota'>REQUIERE VALIDACIÓN: el flag &#x27;surveys&#x27; existe en ModuleFlags de core-programa; confirmar si el módulo de encuestas entra al roadmap antes de descartar su contrato.</div></td>
+    </tr>
+<tr>
+      <td><strong>Facturación y pasarela de pagos (reporte de facturas, transacciones de pasarela, formulario de contacto)</strong><div class='origen'>ReporteFacturasController, ReportePasarelaController; sp_reporte_factura_*, sp_reporte_pasarela_*, ContactoDaoImpl</div></td>
+      <td><span class='estado' style='background:#9ca3af'>FUERA DE ALCANCE</span></td>
+      <td>fuera-de-alcance</td>
+      <td><div class='nota'>REQUIERE VALIDACIÓN: el flag &#x27;invoices&#x27; existe en ModuleFlags; confirmar si el registro de facturas y la pasarela de pagos (compra de puntos/copago) siguen vivos en el modelo de negocio antes de contratarlos.</div></td>
+    </tr>
+  </table>
+</article>
+</body>
+</html>

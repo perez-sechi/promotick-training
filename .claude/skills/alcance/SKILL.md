@@ -7,7 +7,7 @@ description: Revisa el alcance de una historia de Jira con la
 # Revisar un alcance
 La plantilla única está en [plantilla.md](plantilla.md): sus
 nueve campos, en orden, y qué debe contener cada uno.
-Entrada: la clave de la historia (p. ej. PIL-12) o el texto pegado.
+Entrada: la clave de la historia (p. ej. PLAT-7) o el texto pegado.
 Si el servidor MCP de Atlassian está disponible, lee la historia;
 si no, pide que se pegue. No inventes contenido.
 

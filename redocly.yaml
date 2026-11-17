@@ -1,0 +1,33 @@
+# Configuración Redocly del repo platform-contracts (ADR-015).
+# `redocly lint` corre en CI sobre cada PR que toque un openapi.yaml —
+# el ruleset codifica el API-STYLE-GUIDE.md (sección 17.3 del documento de arquitectura).
+
+apis:
+  core-puntos@v0.1.0:
+    root: apis/core-puntos/v0.1.0/openapi.yaml
+  core-programa@v0.1.0:
+    root: apis/core-programa/v0.1.0/openapi.yaml
+  participantes-membresias@v0.1.0:
+    root: apis/participantes-membresias/v0.1.0/openapi.yaml
+  core-catalogo@v0.1.0:
+    root: apis/core-catalogo/v0.1.0/openapi.yaml
+  api-gateway@v0.1.0:
+    root: apis/api-gateway/v0.1.0/openapi.yaml
+
+extends:
+  - recommended
+
+rules:
+  # --- Style guide Promotick (sección 17.3) ---
+  operation-operationId: error          # todo endpoint con operationId
+  operation-summary: error              # todo endpoint con summary
+  operation-description: error          # descripción obligatoria
+  operation-4xx-response: error         # al menos una respuesta de error documentada
+  operation-operationId-unique: error
+  no-ambiguous-paths: error
+  no-invalid-media-type-examples: error
+  no-unused-components: warn
+  security-defined: error               # security declarado por operación o global
+  info-license: error
+  tag-description: error
+  paths-kebab-case: off                 # las rutas usan segmentos simples (points, movements)

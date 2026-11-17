@@ -1,0 +1,4177 @@
+openapi: 3.0.3
+
+info:
+  title: Core de Catálogo
+  version: 0.1.0
+  description: |
+    API interna del Core de Catálogo — dueño único de los catálogos, categorías
+    (jerárquicas), productos y su disponibilidad (stock + regla de frecuencia
+    de canje).
+
+    **El catálogo es el TIER del participante (ADR-018):** cada participante
+    del programa está asignado a UN catálogo, y el catálogo lleva su
+    **personalización completa** — branding (logo, tipografía, colores,
+    favicon), módulos visibles, banners/popups, FAQs, TyC y plantillas de
+    mailing — además de su surtido de productos. Es la formalización del modelo
+    del monolito wilson (donde `Catalogo` tenía `logoSegmento`, imágenes y
+    flags propios). El `catalogId` del `UIRequest` es el tier del participante
+    autenticado, o el `defaultCatalogId` del programa para visitantes anónimos.
+
+    **Lectura cacheada en Redis:** las consultas de catálogo/productos se sirven
+    con patrón cache-aside sobre Redis, con claves aisladas por tenant
+    (`catalog:{tenantId}:{catalogId}:…`) y versionadas. Toda escritura
+    incrementa la versión del catálogo y publica `catalog.updated.v1` en Kafka —
+    las páginas cacheadas se invalidan por versión, no clave por clave.
+
+    **Stock y canje:** este Core es el dueño del stock, pero NO debita puntos.
+    Durante el checkout, el Core de Puntos (u orquestador del canje) llama a
+    `POST …/stock/decrement` ANTES de registrar el débito — si no hay stock o
+    el participante excedió la frecuencia de canje del producto, el canje no
+    ocurre. El reverso de un canje restaura stock vía `…/stock/restore`.
+
+    **Relación con Core de Programa:** un catálogo pertenece a un programa
+    (el `catalogIds` del programa). El alta de un catálogo la dispara la
+    provisión de un programa nuevo o el Admin de Catálogo.
+
+    **Marcas (v0.2):** las marcas son un catálogo maestro de primera clase
+    (tag `brands`, herencia de `sp_marca_*` del monolito): el producto las
+    referencia por `brandId` y el atributo libre `brand` (string) queda
+    **deprecado** — se mantiene solo para la transición desde el monolito.
+    **REQUIERE VALIDACIÓN** de negocio: quién administra las marcas en el
+    modelo SaaS (¿solo Promotick como maestro de plataforma, o también el
+    admin del tenant?) — el CRUD queda contratado; la respuesta define la
+    autorización fina en el Gateway.
+
+    **Reportes de navegación (v0.2):** los reportes de productos/categorías
+    más visitados (tag `reports`) se alimentan del evento
+    `catalog.product.viewed.v1` que las webs publican en Kafka (vía su BFF) —
+    la ingesta NO es API síncrona; este Core solo agrega y expone la lectura.
+
+    **Exposición de red:** API INTERNA (VPC privada, mTLS) — solo alcanzable a
+    través del API Gateway, que resuelve y firma el `UIRequest`.
+
+    **Contract-First:** este documento es la especificación que la implementación
+    Quarkus debe satisfacer. El contrato manda.
+
+    <details><summary>Nota de migración (monolito wilson-ec)</summary>
+    Reemplaza la familia de SPs de lectura de catálogo (<code>sp_catalogo_listar</code>,
+    <code>sp_categoria_listar</code>, <code>sp_subcategoria_listar</code>,
+    <code>sp_producto_listar</code>, <code>sp_producto_catalogo_listar/_contar</code>,
+    <code>sp_producto_obtener_rango_puntos</code>) y de escritura/stock
+    (<code>sp_producto_registrar/_actualizar</code>, <code>sp_producto_actualizar_stock</code>,
+    <code>sp_producto_catalogo_stock_actualizar</code>). La paginación deja el patrón
+    <code>var_inicio/var_tamanio</code> + dual listar/contar por una sola respuesta
+    paginada. La regla de frecuencia de canje (campos <code>frecuencia/tiempo/
+    cantidadFrecuencia</code> de <code>ProductoCatalogo</code>) pasa de vivir dentro
+    del SP de stock a ser una regla de dominio explícita (<code>redemptionLimit</code>).
+    Las notas de migración por operación van en desplegables como este.
+    </details>
+  contact:
+    name: Equipo Core de Catálogo — Promotick
+  license:
+    name: Propietario — uso interno Promotick
+    url: https://www.promotick.com
+  x-audience: internal
+  x-lifecycle: draft
+
+servers:
+  - url: http://core-catalogo.internal/api/v1
+    description: Red privada (solo alcanzable desde el API Gateway vía mTLS)
+
+tags:
+  - name: catalogs
+    description: Catálogos del tenant — alta, listado y detalle
+  - name: categories
+    description: Categorías del catálogo, con jerarquía padre/hijo
+  - name: products
+    description: Productos del catálogo — lectura paginada, alta, edición y carga masiva
+  - name: availability
+    description: Disponibilidad — stock, frecuencia de canje, descuento y restauración
+  - name: assets
+    description: Imágenes y PDFs del catálogo — subida individual y masiva
+  - name: merchandising
+    description: Curación del catálogo — productos destacados y en promoción
+  - name: discounts
+    description: Descuentos/beneficios canjeables del catálogo
+  - name: branding
+    description: Identidad visual del catálogo (tier) — logo, tipografía, colores, theming en runtime
+  - name: modules
+    description: Módulos visibles para los participantes de este catálogo (tier)
+  - name: banners
+    description: Banners del home, flotantes y popups del catálogo (tier)
+  - name: content
+    description: Contenido editable del catálogo (tier) — FAQs y términos y condiciones
+  - name: mail-templates
+    description: Plantillas de mailing del catálogo (tier) — HTML externo con parámetros validados
+  - name: brands
+    description: Marcas de producto del tenant — catálogo maestro referenciado por los productos
+  - name: reports
+    description: Reportería de navegación del catálogo — productos y categorías más visitados, con exportación a Excel
+
+security:
+  - internalAuth: []
+
+paths:
+  /catalogs:
+    post:
+      operationId: createCatalog
+      tags: [catalogs]
+      summary: Crear un catálogo
+      description: |
+        Crea un catálogo para el programa del `UIRequest`. Lo invoca la
+        provisión de un programa nuevo (catálogo inicial) o el Admin de
+        Catálogo (catálogos adicionales del mismo programa).
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-catalogo.internal/api/v1/catalogs" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 7f9c2e10-4b3a-4f6d-9e21-abc123def456" \
+              -H "Content-Type: application/json" \
+              -d '{"name":"Catálogo principal","slug":"main"}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CatalogCreate'
+      responses:
+        '201':
+          description: Catálogo creado.
+          headers:
+            Location:
+              description: URL del catálogo creado.
+              schema:
+                type: string
+                example: /api/v1/catalogs/cat_el-tornillo_main
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Catalog'
+        '200':
+          description: Repetición idempotente (misma `Idempotency-Key`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Catalog'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Ya existe un catálogo con ese slug en el programa, o `Idempotency-Key` reutilizada con cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+    get:
+      operationId: listCatalogs
+      tags: [catalogs]
+      summary: Listar catálogos del programa
+      description: >
+        Catálogos del programa resuelto por el `UIRequest`. Un programa
+        personalizado suele tener uno; el modelo soporta varios (ej. catálogo
+        estacional).
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-catalogo.internal/api/v1/catalogs?page=0&size=20" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de catálogos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogPage'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}:
+    get:
+      operationId: getCatalog
+      tags: [catalogs]
+      summary: Detalle de un catálogo
+      description: |
+        Configuración y metadatos del catálogo, validando pertenencia al tenant
+        del `UIRequest`. Lectura servida desde Redis (cache-aside).
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza la parte de "catálogo de productos" de <code>sp_catalogo_listar</code>.
+        Los feature-flags de programa que convivían en la entidad <code>Catalogo</code>
+        ya NO viven aquí — son del Core de Programa (ADR-006).
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+      responses:
+        '200':
+          description: Detalle del catálogo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Catalog'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/categories:
+    get:
+      operationId: listCategories
+      tags: [categories]
+      summary: Árbol de categorías del catálogo
+      description: |
+        Devuelve las categorías con su jerarquía (subcategorías anidadas en
+        `children`). Lectura servida desde Redis. Con `format=xlsx` devuelve
+        el reporte Excel de categorías en lugar del árbol JSON (uso del Admin
+        de Catálogo).
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>sp_categoria_listar</code> y <code>sp_subcategoria_listar</code> —
+        la jerarquía (hoy <code>idCategoriaParent</code>) se entrega ya armada como árbol,
+        no como dos listados planos. La variante <code>format=xlsx</code> reemplaza
+        <code>sp_categorias_excel_reporte</code>.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/categories" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+        - lang: cURL
+          label: Exportación a Excel
+          source: |
+            curl "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/categories?format=xlsx" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -o categorias.xlsx
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - name: format
+          in: query
+          required: false
+          description: >
+            Con `xlsx`, la respuesta es el reporte Excel de categorías
+            (content-type `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`)
+            en lugar del árbol JSON.
+          schema:
+            type: string
+            enum: [xlsx]
+      responses:
+        '200':
+          description: Árbol de categorías (JSON) o reporte Excel si se pidió `format=xlsx`
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Category'
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+                description: Reporte Excel de categorías (solo con `format=xlsx`).
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+    post:
+      operationId: createCategory
+      tags: [categories]
+      summary: Crear una categoría
+      description: >
+        Crea una categoría en el catálogo; con `parentId` crea una subcategoría.
+        Respeta el `maxCategoryDepth` del catálogo — crear un nivel más profundo
+        del permitido responde `422` (`category-depth-exceeded`).
+        Incrementa la versión del catálogo y publica `catalog.updated.v1`.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/categories" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 7f9c2e10-4b3a-4f6d-9e21-abc123def456" \
+              -H "Content-Type: application/json" \
+              -d '{"name":"Herramientas eléctricas","parentId":"ctg_herramientas"}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CatalogId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryCreate'
+      responses:
+        '201':
+          description: Categoría creada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '200':
+          description: Repetición idempotente (misma `Idempotency-Key`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Ya existe una categoría con ese nombre bajo el mismo padre.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: Se excede el máximo de niveles de categorías del catálogo (`category-depth-exceeded`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/categories/{categoryId}:
+    put:
+      operationId: updateCategory
+      tags: [categories]
+      summary: Actualizar una categoría
+      description: >
+        Renombra, reordena o mueve la categoría (cambiando `parentId`).
+        Incrementa la versión del catálogo y publica `catalog.updated.v1`.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PUT "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/categories/ctg_electricas" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"name":"Herramientas eléctricas e inalámbricas","sortOrder":2}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - $ref: '#/components/parameters/CategoryId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryUpdate'
+      responses:
+        '200':
+          description: Categoría actualizada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: Movimiento inválido (ej. la categoría no puede ser hija de su propia descendiente).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/products:
+    get:
+      operationId: listProducts
+      tags: [products]
+      summary: Listado paginado de productos
+      description: |
+        Productos del catálogo, paginados y filtrables por categoría, marca,
+        rango de puntos y texto libre. Es la consulta de mayor tráfico de la
+        plataforma — servida desde Redis (páginas cacheadas por combinación de
+        filtros, invalidadas por versión de catálogo).
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>sp_producto_listar</code>, <code>sp_producto_catalogo_listar/_contar</code>
+        y <code>sp_producto_obtener_rango_puntos</code>. La paginación deja el patrón
+        <code>var_inicio/var_tamanio</code> + dual listar/contar. El orden
+        <code>sort=newest</code> reemplaza <code>sp_producto_novedoso_*</code> —
+        los "novedosos" son un orden, no una colección aparte.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/products?categoryId=ctg_electricas&brandId=brd_dewalt&minPoints=1000&maxPoints=8000&sort=newest&page=0&size=20" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - name: categoryId
+          in: query
+          required: false
+          description: Filtra por categoría (incluye sus subcategorías).
+          schema:
+            type: string
+            example: "ctg_electricas"
+        - name: brand
+          in: query
+          required: false
+          deprecated: true
+          description: >
+            DEPRECADO — filtro por texto libre heredado del monolito. Usa
+            `brandId` (referencia al maestro `/brands`). Se mantiene solo
+            durante la migración y se eliminará en una versión mayor.
+          schema:
+            type: string
+            example: "dewalt"
+        - name: brandId
+          in: query
+          required: false
+          description: >
+            Filtra por marca — id del maestro de marcas (`listBrands`).
+          schema:
+            type: string
+            example: "brd_dewalt"
+        - name: minPoints
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+        - name: maxPoints
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+        - name: query
+          in: query
+          required: false
+          description: Búsqueda de texto libre sobre nombre y descripción.
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          description: Por defecto solo devuelve productos ACTIVE; el Admin puede pedir otros estados.
+          schema:
+            $ref: '#/components/schemas/ProductStatus'
+        - name: sort
+          in: query
+          required: false
+          description: >
+            Orden del listado. `newest` ordena por `createdAt` descendente
+            (cubre los productos "novedosos" sin colección aparte);
+            `points_asc`/`points_desc` ordenan por precio en puntos.
+          schema:
+            type: string
+            enum: [newest, points_asc, points_desc]
+            example: "newest"
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de productos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductPage'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+    post:
+      operationId: createProduct
+      tags: [products]
+      summary: Crear un producto
+      description: >
+        Alta de producto en el catálogo (uso del Admin de Catálogo). Incrementa
+        la versión del catálogo y publica `catalog.updated.v1`.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/products" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 7f9c2e10-4b3a-4f6d-9e21-abc123def456" \
+              -H "Content-Type: application/json" \
+              -d '{"name":"Taladro percutor 20V","categoryId":"ctg_electricas","brandId":"brd_dewalt","points":4500,"stock":25,"images":["https://assets.promotick.com/prd/taladro-20v.png"]}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CatalogId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductCreate'
+      responses:
+        '201':
+          description: Producto creado.
+          headers:
+            Location:
+              description: URL del producto creado.
+              schema:
+                type: string
+                example: /api/v1/catalogs/cat_el-tornillo_main/products/prd_taladro_20v
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '200':
+          description: Repetición idempotente (misma `Idempotency-Key`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Misma `Idempotency-Key` con cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: Regla de negocio no satisfecha (categoría inexistente, puntos fuera de rango del programa).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/product-batches:
+    post:
+      operationId: bulkUpsertProducts
+      tags: [products]
+      summary: Carga masiva de productos (batch)
+      description: |
+        Alta/actualización masiva **subiendo el archivo Excel tal cual**
+        (`multipart/form-data`) — el Admin de Catálogo NO parsea nada: este
+        servicio interpreta, valida y procesa el archivo de forma **asíncrona**
+        (`202` + `batchId`). Soporta cargas grandes (hasta ~10.000 filas /
+        10 MB por archivo).
+
+        Columnas esperadas del archivo: `name`, `categoryId`, `brandId`,
+        `points`, `regularPoints`, `stock`, `imageUrl` — la plantilla oficial
+        se publica en el portal. La columna `brand` (texto libre) queda
+        DEPRECADA: se acepta solo durante la migración y se eliminará en una
+        versión mayor junto con el atributo homónimo — usa `brandId`
+        (referencia al maestro `/brands`). Filas inválidas no frenan el lote:
+        se reportan una a una en el estado del batch.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza el flujo de <code>CargaProductoController</code> + Excel fila
+        por fila contra SPs — hoy la única vía activa de sincronización de
+        catálogo (la integración ERP está muerta en código).
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/product-batches" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 7f9c2e10-4b3a-4f6d-9e21-abc123def456" \
+              -F "file=@catalogo_agosto.xlsx"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CatalogId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BulkFileUpload'
+      responses:
+        '202':
+          description: Lote aceptado; el procesamiento es asíncrono.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchAccepted'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Misma `Idempotency-Key` con cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          description: El archivo excede el máximo permitido (~10.000 filas / 10 MB).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/product-batches/{batchId}:
+    get:
+      operationId: getBulkProductsStatus
+      tags: [products]
+      summary: Estado de una carga masiva de productos
+      description: >
+        Avance del procesamiento asíncrono del lote: filas procesadas, exitosas,
+        fallidas y el detalle de errores por fila.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/product-batches/bat_01j6a2" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - name: batchId
+          in: path
+          required: true
+          schema:
+            type: string
+            example: "bat_01j6a2"
+      responses:
+        '200':
+          description: Estado y resultados del lote
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchStatus'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/products/{productId}:
+    get:
+      operationId: getProduct
+      tags: [products]
+      summary: Detalle de un producto
+      description: >
+        Ficha completa del producto (descripción, imágenes, puntos, marca,
+        categoría), validando pertenencia al tenant. Lectura servida desde Redis.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/products/prd_taladro_20v" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - $ref: '#/components/parameters/ProductId'
+      responses:
+        '200':
+          description: Detalle del producto
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+    put:
+      operationId: updateProduct
+      tags: [products]
+      summary: Actualizar un producto
+      description: >
+        Edición de la ficha del producto (uso del Admin de Catálogo). El stock
+        NO se edita aquí — tiene su propio recurso (`…/stock`). Incrementa la
+        versión del catálogo y publica `catalog.updated.v1`.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PUT "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/products/prd_taladro_20v" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"name":"Taladro percutor 20V XR","points":4200}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - $ref: '#/components/parameters/ProductId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductUpdate'
+      responses:
+        '200':
+          description: Producto actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: Regla de negocio no satisfecha.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/products/{productId}/status:
+    patch:
+      operationId: changeProductStatus
+      tags: [products]
+      summary: Activar o desactivar un producto
+      description: |
+        Cambia la visibilidad del producto sin borrarlo (un producto con canjes
+        históricos nunca se elimina).
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>sp_producto_catalogo_cambiar_estado</code>.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PATCH "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/products/prd_taladro_20v/status" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"status":"INACTIVE","reason":"Producto descontinuado por el proveedor"}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - $ref: '#/components/parameters/ProductId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status, reason]
+              properties:
+                status:
+                  $ref: '#/components/schemas/ProductStatus'
+                reason:
+                  type: string
+                  description: Motivo del cambio (auditoría).
+                  example: "Producto descontinuado por el proveedor"
+      responses:
+        '200':
+          description: Estado actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/products/{productId}/availability:
+    get:
+      operationId: getAvailability
+      tags: [availability]
+      summary: Disponibilidad de un producto
+      description: |
+        Stock actual y regla de frecuencia de canje del producto. Con
+        `participantId`, incluye además si ESE participante puede canjearlo
+        ahora (`canRedeem`) según su consumo del período.
+
+        **Importante para el checkout:** esta lectura puede venir de caché
+        (TTL corto) — la validación definitiva de stock ocurre en
+        `POST …/stock/decrement`, nunca contra este endpoint.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Expone la regla de frecuencia de canje de <code>ProductoCatalogo</code>
+        (<code>frecuencia/tiempo/cantidadFrecuencia/consumidoParticipante</code>),
+        que hoy vive implícita dentro del SP de stock.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/products/prd_taladro_20v/availability?participantId=prt_8f2c1a" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - $ref: '#/components/parameters/ProductId'
+        - name: participantId
+          in: query
+          required: false
+          description: Si se envía, la respuesta incluye `canRedeem` para ese participante.
+          schema:
+            type: string
+            example: "prt_8f2c1a"
+      responses:
+        '200':
+          description: Disponibilidad del producto
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Availability'
+              examples:
+                disponible:
+                  summary: Con stock y dentro de la frecuencia permitida
+                  value:
+                    productId: "prd_taladro_20v"
+                    stock: 25
+                    status: ACTIVE
+                    redemptionLimit:
+                      enabled: true
+                      maxPerParticipant: 1
+                      periodDays: 90
+                    canRedeem: true
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/products/{productId}/stock:
+    put:
+      operationId: updateStock
+      tags: [availability]
+      summary: Fijar el stock de un producto (uso administrativo)
+      description: |
+        Establece el stock absoluto (reposición desde el Admin de Catálogo).
+        Para el descuento durante un canje NO se usa este endpoint — ver
+        `…/stock/decrement`.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>sp_producto_catalogo_stock_actualizar</code> y
+        <code>sp_producto_actualizar_stock</code> (los dos niveles de stock del
+        monolito — catálogo y global — se unifican en uno por producto/catálogo).
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PUT "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/products/prd_taladro_20v/stock" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"stock":40,"reason":"Reposición proveedor agosto"}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - $ref: '#/components/parameters/ProductId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stock, reason]
+              properties:
+                stock:
+                  type: integer
+                  minimum: 0
+                  example: 40
+                reason:
+                  type: string
+                  description: Motivo del ajuste (auditoría).
+                  example: "Reposición proveedor agosto"
+      responses:
+        '200':
+          description: Stock actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Availability'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/products/{productId}/stock/decrement:
+    post:
+      operationId: decrementStock
+      tags: [availability]
+      summary: Descontar stock durante un canje
+      description: |
+        Descuenta stock de forma **atómica** validando, en una sola operación:
+        (a) que hay stock suficiente y (b) que el participante no excede la
+        regla de frecuencia de canje del producto. Es el paso que el
+        orquestador del canje ejecuta ANTES de debitar puntos en el Core de
+        Puntos — si esto falla, el canje no ocurre.
+
+        **Idempotencia obligatoria:** reintentar con la misma `Idempotency-Key`
+        no descuenta dos veces.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza la validación/descuento de stock de <code>procesarPedido()</code>
+        (códigos <code>-1/-2</code> no se pudo actualizar, <code>-3/-4</code> stock
+        excedido) y el chequeo de frecuencia implícito en el SP — ahora con
+        errores RFC 9457 explícitos.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/products/prd_taladro_20v/stock/decrement" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 7f9c2e10-4b3a-4f6d-9e21-abc123def456" \
+              -H "Content-Type: application/json" \
+              -d '{"quantity":1,"participantId":"prt_8f2c1a","reference":{"type":"ORDER","id":"ord_20260817_0042"}}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CatalogId'
+        - $ref: '#/components/parameters/ProductId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StockOperation'
+      responses:
+        '200':
+          description: Stock descontado (o repetición idempotente del mismo descuento).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Availability'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Misma `Idempotency-Key` con cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: >
+            Sin stock suficiente (`out-of-stock`) o el participante excedió la
+            frecuencia de canje del producto (`redemption-frequency-exceeded`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                sinStock:
+                  summary: Stock agotado
+                  value:
+                    type: "https://apis.promotick.com/problems/out-of-stock"
+                    title: "Sin stock disponible"
+                    status: 422
+                    detail: "El producto tiene 0 unidades disponibles; se solicitó 1."
+                    instance: "/api/v1/catalogs/cat_el-tornillo_main/products/prd_taladro_20v/stock/decrement"
+                    correlationId: "c0rr-1234"
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/products/{productId}/stock/restore:
+    post:
+      operationId: restoreStock
+      tags: [availability]
+      summary: Restaurar stock (reverso de un canje)
+      description: >
+        Devuelve unidades al stock cuando un canje se revierte (compensación
+        del `decrement`). Idempotente por `Idempotency-Key`.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/products/prd_taladro_20v/stock/restore" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 9a1b3c50-1d2e-4f6a-8b21-def456abc123" \
+              -H "Content-Type: application/json" \
+              -d '{"quantity":1,"participantId":"prt_8f2c1a","reference":{"type":"ORDER","id":"ord_20260817_0042"}}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CatalogId'
+        - $ref: '#/components/parameters/ProductId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StockOperation'
+      responses:
+        '200':
+          description: Stock restaurado (o repetición idempotente).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Availability'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Misma `Idempotency-Key` con cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/categories/{categoryId}/status:
+    patch:
+      operationId: changeCategoryStatus
+      tags: [categories]
+      summary: Activar o desactivar una categoría
+      description: >
+        Cambia la visibilidad de la categoría (y sus productos) sin borrarla.
+        Incrementa la versión del catálogo y publica `catalog.updated.v1`.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PATCH "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/categories/ctg_electricas/status" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"status":"INACTIVE","reason":"Línea descontinuada"}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - $ref: '#/components/parameters/CategoryId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status, reason]
+              properties:
+                status: { type: string, enum: [ACTIVE, INACTIVE] }
+                reason: { type: string, example: "Línea descontinuada" }
+      responses:
+        '200':
+          description: Estado actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/assets:
+    post:
+      operationId: uploadAsset
+      tags: [assets]
+      summary: Subir una imagen o PDF del catálogo
+      description: |
+        Sube un asset individual (imagen de producto/categoría o PDF) y devuelve
+        su URL pública, para referenciarla luego en productos, categorías o banners.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>CargaImagenController</code> y <code>CargaPdfController</code>
+        en su modo individual.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/assets" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 7f9c2e10-4b3a-4f6d-9e21-abc123def456" \
+              -F "file=@taladro-20v.png"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CatalogId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Imagen (png/jpg/webp) o PDF — máximo 10 MB.
+      responses:
+        '201':
+          description: Asset subido.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetUploaded'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Misma `Idempotency-Key` con cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          description: El archivo excede el máximo permitido (10 MB).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/asset-batches:
+    post:
+      operationId: createAssetBatch
+      tags: [assets]
+      summary: Carga masiva de imágenes (ZIP/RAR)
+      description: |
+        Sube un comprimido con múltiples imágenes que se asocian a productos por
+        nombre de archivo (convención: `{sku|productId}.png`). Procesamiento
+        asíncrono (`202` + `batchId`), con errores por archivo en el estado.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>CargaImagenController</code> en su modo RAR masivo
+        (dependencia legacy <code>java-unrar</code>).
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/asset-batches" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 9a1b3c50-1d2e-4f6a-8b21-def456abc123" \
+              -F "file=@imagenes_agosto.zip"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CatalogId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: ZIP o RAR con imágenes — máximo 100 MB.
+      responses:
+        '202':
+          description: Lote aceptado; el procesamiento es asíncrono.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchAccepted'
+              example:
+                batchId: "bat_01j8e1"
+                fileName: "imagenes_agosto.zip"
+                statusUrl: "/api/v1/catalogs/cat_el-tornillo_main/asset-batches/bat_01j8e1"
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Misma `Idempotency-Key` con cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          description: El archivo excede el máximo permitido (100 MB).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/asset-batches/{batchId}:
+    get:
+      operationId: getAssetBatchStatus
+      tags: [assets]
+      summary: Estado de una carga masiva de imágenes
+      description: >
+        Avance del procesamiento del comprimido — archivos procesados, asociados
+        y fallidos (con motivo por archivo).
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/asset-batches/bat_01j8e1" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - name: batchId
+          in: path
+          required: true
+          schema: { type: string, example: "bat_01j8e1" }
+      responses:
+        '200':
+          description: Estado y resultados del lote (cada "fila" es un archivo del comprimido)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchStatus'
+              example:
+                batchId: "bat_01j8e1"
+                status: COMPLETED_WITH_ERRORS
+                totalRows: 120
+                processed: 120
+                succeeded: 118
+                failed: 2
+                errors:
+                  - rowIndex: 17
+                    problem:
+                      type: "https://apis.promotick.com/problems/asset-not-matched"
+                      title: "Imagen sin producto asociado"
+                      status: 422
+                      detail: "El archivo taladro-18v.png no coincide con ningún producto del catálogo."
+                      instance: "/api/v1/catalogs/cat_el-tornillo_main/asset-batches/bat_01j8e1"
+                      correlationId: "c0rr-1234"
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/featured-products:
+    get:
+      operationId: listFeaturedProducts
+      tags: [merchandising]
+      summary: Productos destacados del catálogo
+      description: |
+        Lista ordenada de productos curados como destacados (lo que la web
+        muestra en el home).
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>sp_producto_destacado_*</code>.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/featured-products" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+      responses:
+        '200':
+          description: Productos destacados, en orden de exhibición
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Product'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/featured-products/{productId}:
+    put:
+      operationId: addFeaturedProduct
+      tags: [merchandising]
+      summary: Marcar un producto como destacado
+      description: >
+        Agrega el producto a la lista de destacados (idempotente — repetir la
+        operación devuelve 200 sin duplicar). Publica `catalog.updated.v1`.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PUT "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/featured-products/prd_taladro_20v" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - $ref: '#/components/parameters/ProductId'
+      responses:
+        '201':
+          description: Producto marcado como destacado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '200':
+          description: Ya era destacado (operación idempotente).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      operationId: removeFeaturedProduct
+      tags: [merchandising]
+      summary: Quitar un producto de destacados
+      description: Retira el producto de la lista de destacados. Publica `catalog.updated.v1`.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X DELETE "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/featured-products/prd_taladro_20v" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - $ref: '#/components/parameters/ProductId'
+      responses:
+        '204':
+          description: Producto retirado de destacados.
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/promoted-products:
+    get:
+      operationId: listPromotedProducts
+      tags: [merchandising]
+      summary: Productos en promoción del catálogo
+      description: |
+        Lista de productos curados como "en promoción" (precio en puntos
+        rebajado — `regularPoints` vs `points`).
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>sp_producto_promocion_*</code>.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/promoted-products" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+      responses:
+        '200':
+          description: Productos en promoción, en orden de exhibición
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Product'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/promoted-products/{productId}:
+    put:
+      operationId: addPromotedProduct
+      tags: [merchandising]
+      summary: Marcar un producto como en promoción
+      description: >
+        Agrega el producto a la lista de promociones (idempotente). El precio
+        promocional se define en la ficha del producto (`points` vs `regularPoints`).
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PUT "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/promoted-products/prd_taladro_20v" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - $ref: '#/components/parameters/ProductId'
+      responses:
+        '201':
+          description: Producto marcado como en promoción.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '200':
+          description: Ya estaba en promoción (operación idempotente).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      operationId: removePromotedProduct
+      tags: [merchandising]
+      summary: Quitar un producto de promociones
+      description: Retira el producto de la lista de promociones. Publica `catalog.updated.v1`.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X DELETE "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/promoted-products/prd_taladro_20v" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - $ref: '#/components/parameters/ProductId'
+      responses:
+        '204':
+          description: Producto retirado de promociones.
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/discounts:
+    get:
+      operationId: listDiscounts
+      tags: [discounts]
+      summary: Listar descuentos del catálogo
+      description: |
+        Descuentos/beneficios canjeables del catálogo, paginados y filtrables
+        por estado.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>sp_descuento_listar</code>.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/discounts?status=ACTIVE&page=0&size=20" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [ACTIVE, INACTIVE] }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de descuentos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiscountPage'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      operationId: createDiscount
+      tags: [discounts]
+      summary: Crear un descuento
+      description: >
+        Crea un descuento/beneficio canjeable con su vigencia y costo en puntos.
+        Publica `catalog.updated.v1`.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/discounts" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 7f9c2e10-4b3a-4f6d-9e21-abc123def456" \
+              -H "Content-Type: application/json" \
+              -d '{"name":"20% en repuestos","points":800,"validFrom":"2026-09-01","validTo":"2026-09-30"}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CatalogId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DiscountCreate'
+      responses:
+        '201':
+          description: Descuento creado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Discount'
+        '200':
+          description: Repetición idempotente (misma `Idempotency-Key`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Discount'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Misma `Idempotency-Key` con cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: Regla de negocio no satisfecha (vigencia inválida).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/discounts/{discountId}:
+    put:
+      operationId: updateDiscount
+      tags: [discounts]
+      summary: Actualizar un descuento
+      description: Edita nombre, costo en puntos o vigencia del descuento. Publica `catalog.updated.v1`.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PUT "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/discounts/dsc_repuestos20" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"points":700,"validTo":"2026-10-15"}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - $ref: '#/components/parameters/DiscountId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DiscountUpdate'
+      responses:
+        '200':
+          description: Descuento actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Discount'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: Regla de negocio no satisfecha (vigencia inválida).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/discounts/{discountId}/status:
+    patch:
+      operationId: changeDiscountStatus
+      tags: [discounts]
+      summary: Activar o desactivar un descuento
+      description: |
+        Cambia la visibilidad del descuento sin borrarlo.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>sp_descuento_estado_actualizar</code>.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PATCH "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/discounts/dsc_repuestos20/status" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"status":"INACTIVE","reason":"Campaña finalizada"}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - $ref: '#/components/parameters/DiscountId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status, reason]
+              properties:
+                status: { type: string, enum: [ACTIVE, INACTIVE] }
+                reason: { type: string, example: "Campaña finalizada" }
+      responses:
+        '200':
+          description: Estado actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Discount'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+
+  /catalogs/{catalogId}/branding:
+    put:
+      operationId: updateBranding
+      tags: [branding]
+      summary: Actualizar logo, tipografía y paleta de colores
+      description: >
+        Actualiza el `BrandingTheme` del programa y publica
+        `catalog.updated.v1` — la Web correspondiente refresca el
+        theme sin build ni redeploy.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PUT "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/branding" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"logoUrl":"https://assets.promotick.com/tenants/el-tornillo/logo-v2.png","fontFamily":"Inter","colors":{"primary":"#0E7490","secondary":"#1A1A1A","background":"#FFFFFF"}}'
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BrandingTheme'
+      responses:
+        '200':
+          description: Branding actualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Catalog'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: Theme inválido (contraste, formato de logo, fuente no permitida).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/modules:
+    put:
+      operationId: updateModules
+      tags: [modules]
+      summary: Habilitar/deshabilitar módulos del programa
+      description: |
+        Actualiza los feature-flags de módulos habilitados del programa
+        (catálogo, puntos, capacitaciones, campañas, etc.).
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Equivalente formal de los ~15 flags <code>view*</code>/<code>tiene*</code>
+        de la entidad <code>Catalogo</code> (viewPuntos, viewCapacitaciones,
+        tieneCampania, etc.).
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PUT "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/modules" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"catalog":true,"points":true,"campaigns":true,"training":false}'
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModuleFlags'
+      responses:
+        '200':
+          description: Módulos actualizados
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Catalog'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/banners:
+    get:
+      operationId: listBanners
+      tags: [banners]
+      summary: Listar banners del programa
+      description: |
+        Banners del programa filtrables por ubicación (`HOME` = carrusel del
+        inicio, `FLOATING` = banner flotante, `POPUP` = popup de entrada) y
+        estado. La Web (dedicada o SaaS) los consume en runtime.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza los banners/popups de <code>sp_catalogo_popup_actualizar</code>,
+        <code>sp_catalogo_banner_flotante_actualizar</code> y el mantenimiento de
+        banners del home, con targeting opcional por segmento.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/banners?placement=HOME&status=ACTIVE" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "X-UIRequest: <contexto-firmado-por-el-gateway>"
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CatalogId'
+        - name: placement
+          in: query
+          required: false
+          schema: { type: string, enum: [HOME, FLOATING, POPUP] }
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [ACTIVE, INACTIVE] }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de banners
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BannerPage'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      operationId: createBanner
+      tags: [banners]
+      summary: Crear un banner
+      description: >
+        Crea un banner/popup con su imagen, ubicación, orden y vigencia —
+        opcionalmente dirigido a un segmento de participantes. Publica
+        `catalog.updated.v1` para refrescar la web sin redeploy.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/banners" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 7f9c2e10-4b3a-4f6d-9e21-abc123def456" \
+              -H "Content-Type: application/json" \
+              -d '{"placement":"HOME","imageUrl":"https://assets.promotick.com/bnr/septiembre.png","sortOrder":1,"validFrom":"2026-09-01","validTo":"2026-09-30"}'
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CatalogId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BannerCreate'
+      responses:
+        '201':
+          description: Banner creado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Banner'
+        '200':
+          description: Repetición idempotente (misma `Idempotency-Key`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Banner'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: >
+            `Idempotency-Key` reutilizada con un cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: Imagen o vigencia inválidas.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/banners/{bannerId}:
+    put:
+      operationId: updateBanner
+      tags: [banners]
+      summary: Actualizar un banner
+      description: Edita imagen, orden, vigencia o segmento del banner. Publica `catalog.updated.v1`.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PUT "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/banners/bnr_home_septiembre" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"sortOrder":2,"validTo":"2026-10-15"}'
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - $ref: '#/components/parameters/BannerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BannerUpdate'
+      responses:
+        '200':
+          description: Banner actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Banner'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: Imagen o vigencia inválidas.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/banners/{bannerId}/status:
+    patch:
+      operationId: changeBannerStatus
+      tags: [banners]
+      summary: Activar o desactivar un banner
+      description: Cambia la visibilidad del banner sin borrarlo.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PATCH "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/banners/bnr_home_septiembre/status" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"status":"INACTIVE","reason":"Campaña finalizada"}'
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - $ref: '#/components/parameters/BannerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status, reason]
+              properties:
+                status: { type: string, enum: [ACTIVE, INACTIVE] }
+                reason: { type: string, example: "Campaña finalizada" }
+      responses:
+        '200':
+          description: Estado actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Banner'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/faqs:
+    get:
+      operationId: listFaqs
+      tags: [content]
+      summary: Listar FAQs del programa
+      description: |
+        Preguntas frecuentes que la web del programa muestra, ordenadas.
+        Con `format=xlsx` exporta el listado a Excel.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>FaqDaoImpl</code> del monolito (parametrizado por catálogo).
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/faqs?page=0&size=50" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "X-UIRequest: <contexto-firmado-por-el-gateway>"
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CatalogId'
+        - name: format
+          in: query
+          required: false
+          description: >
+            Formato de la respuesta — `json` (por defecto) o `xlsx` para
+            exportar el listado a Excel.
+          schema:
+            type: string
+            enum: [json, xlsx]
+            default: json
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de FAQs (o archivo Excel si `format=xlsx`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FaqPage'
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+                description: Exportación a Excel (cuando `format=xlsx`).
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      operationId: createFaq
+      tags: [content]
+      summary: Crear una FAQ
+      description: Agrega una pregunta frecuente al programa.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/faqs" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 7f9c2e10-4b3a-4f6d-9e21-abc123def456" \
+              -H "Content-Type: application/json" \
+              -d '{"question":"¿Cómo canjeo mis puntos?","answer":"Ingresa al catálogo, elige tu producto y confirma el canje.","sortOrder":1}'
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CatalogId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FaqCreate'
+      responses:
+        '201':
+          description: FAQ creada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Faq'
+        '200':
+          description: Repetición idempotente (misma `Idempotency-Key`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Faq'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: >
+            `Idempotency-Key` reutilizada con un cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/faqs/{faqId}:
+    put:
+      operationId: updateFaq
+      tags: [content]
+      summary: Actualizar una FAQ
+      description: Edita la pregunta, respuesta u orden.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PUT "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/faqs/faq_como_canjeo" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"answer":"Ingresa al catálogo, elige tu producto, revisa tu dirección y confirma el canje."}'
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - $ref: '#/components/parameters/FaqId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FaqUpdate'
+      responses:
+        '200':
+          description: FAQ actualizada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Faq'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      operationId: deleteFaq
+      tags: [content]
+      summary: Eliminar una FAQ
+      description: Elimina la pregunta frecuente (contenido editorial, sin efectos económicos — borrado real permitido).
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X DELETE "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/faqs/faq_como_canjeo" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - $ref: '#/components/parameters/FaqId'
+      responses:
+        '204':
+          description: FAQ eliminada.
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/terms:
+    get:
+      operationId: listTerms
+      tags: [content]
+      summary: Listar términos y condiciones
+      description: |
+        Versiones de términos y condiciones del programa (opcionalmente por
+        catálogo). Con `format=xlsx` exporta el listado a Excel.
+
+        No existe `PUT` de una versión: por el versionado inmutable del
+        consentimiento, corregir un TyC siempre es publicar una versión nueva
+        (ver `createTerm`), nunca editar la anterior.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>TycDaoImpl</code> del monolito.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/terms?page=0&size=20" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "X-UIRequest: <contexto-firmado-por-el-gateway>"
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CatalogId'
+        - name: status
+          in: query
+          required: false
+          description: Filtra por estado de la versión.
+          schema: { type: string, enum: [PUBLISHED, SUPERSEDED] }
+        - name: format
+          in: query
+          required: false
+          description: >
+            Formato de la respuesta — `json` (por defecto) o `xlsx` para
+            exportar el listado a Excel.
+          schema:
+            type: string
+            enum: [json, xlsx]
+            default: json
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de versiones de TyC (o archivo Excel si `format=xlsx`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TermPage'
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+                description: Exportación a Excel (cuando `format=xlsx`).
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      operationId: createTerm
+      tags: [content]
+      summary: Publicar una nueva versión de términos y condiciones
+      description: >
+        Publica una NUEVA versión de TyC de forma inmediata: la versión vigente
+        anterior pasa a `SUPERSEDED`. Las versiones son **inmutables** desde su
+        publicación (no hay borradores, edición ni borrado — corregir un TyC
+        siempre es publicar otra versión): así el consentimiento aceptado por
+        cada participante queda siempre trazable a un texto exacto.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/terms" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 7f9c2e10-4b3a-4f6d-9e21-abc123def456" \
+              -H "Content-Type: application/json" \
+              -d '{"title":"Términos y condiciones del programa","body":"<p>El programa de puntos El Tornillo premia tus compras. Al registrarte aceptas estas condiciones.</p>"}'
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CatalogId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TermCreate'
+      responses:
+        '201':
+          description: Nueva versión publicada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Term'
+        '200':
+          description: Repetición idempotente (misma `Idempotency-Key`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Term'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: >
+            `Idempotency-Key` reutilizada con un cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/font-assets:
+    post:
+      operationId: uploadFontAsset
+      tags: [branding]
+      summary: Subir una fuente propia del programa
+      description: >
+        Sube un archivo de fuente cuando la tipografía requerida no existe en la
+        librería curada (decisión ADR-012a). Formatos aceptados: WOFF2 (preferido)
+        o TTF/OTF, máximo 2 MB por variante. La fuente queda disponible SOLO para
+        este programa y su nombre resultante se usa en `branding.fontFamily`.
+        La plataforma valida el archivo (formato real, sin ejecutables embebidos)
+        antes de aceptarlo.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/font-assets" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 7f9c2e10-4b3a-4f6d-9e21-abc123def456" \
+              -F "file=@MarcaCorp-Regular.woff2"
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CatalogId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Fuente WOFF2/TTF/OTF — máximo 2 MB.
+      responses:
+        '201':
+          description: Fuente subida y disponible para el programa.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [fontFamily, url]
+                properties:
+                  fontFamily:
+                    type: string
+                    description: Nombre con el que se referencia en `branding.fontFamily`.
+                    example: "MarcaCorp"
+                  url:
+                    type: string
+                    format: uri
+                    example: "https://assets.promotick.com/fonts/prg_el-tornillo/MarcaCorp-Regular.woff2"
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413':
+          description: El archivo excede el máximo permitido (2 MB).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: Formato de fuente no válido o archivo rechazado por la validación de contenido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/mail-templates:
+    get:
+      operationId: listMailTemplates
+      tags: [mail-templates]
+      summary: Listar las plantillas de mailing del programa
+      description: |
+        Los **12 tipos de mailing** de la plataforma, con su estado por programa:
+        `DEFAULT` (plantilla estándar de la plataforma con el branding del programa)
+        o `CUSTOM` (HTML propio subido por el admin). Cada tipo declara sus
+        **parámetros** — los placeholders `{{param}}` disponibles al diseñar.
+
+        | Tipo | Cuándo se envía | Parámetros específicos |
+        |---|---|---|
+        | `WELCOME` | Registro aprobado / alta | `{{activation.link}}` |
+        | `OTP_CODE` | Código de login (2º factor) | `{{otp.code}}`, `{{otp.expiresMinutes}}` |
+        | `PASSWORD_RESET` | Restablecer contraseña | `{{reset.link}}`, `{{reset.expiresMinutes}}` |
+        | `POINTS_ACCRUED` | Acreditación de puntos | `{{points.amount}}`, `{{points.balance}}`, `{{movement.reference}}`, `{{movement.date}}` |
+        | `POINTS_REDEEMED` | Confirmación de canje | `{{redemption.id}}`, `{{redemption.points}}`, `{{redemption.items}}` (bloque repetible), `{{points.balance}}`, `{{shipping.address}}` |
+        | `REDEMPTION_REVERSED` | Reverso de canje | `{{redemption.id}}`, `{{points.returned}}`, `{{reversal.reason}}`, `{{points.balance}}` |
+        | `POINTS_EXPIRING` | Aviso de caducidad próxima | `{{points.expiring}}`, `{{expiration.date}}`, `{{points.balance}}` |
+        | `POINTS_EXPIRED` | Vencimiento aplicado | `{{points.expired}}`, `{{points.balance}}` |
+        | `ACCOUNT_STATEMENT` | Estado de cuenta periódico | `{{statement.period}}`, `{{statement.cutoffDate}}`, `{{points.accrued}}`, `{{points.redeemed}}`, `{{points.balance}}` |
+        | `BIRTHDAY` | Cumpleaños del participante | — (solo comunes) |
+        | `FESTIVITY` | Festividades del calendario | `{{festivity.name}}` |
+        | `REFERRAL_INVITE` | Invitación de referidos | `{{referrer.name}}`, `{{referral.link}}` |
+
+        El mail de puntos por vuelo (`FLIGHT_ACCRUED`) quedó **descartado por
+        ahora** junto con el registro de vuelos (decisión 2026-08-18); si se
+        retoma, se agrega como tipo nuevo.
+
+        **Parámetros comunes disponibles en TODOS los tipos:**
+        `{{participant.firstName}}`, `{{participant.lastName}}`, `{{participant.email}}`,
+        `{{program.name}}`, `{{branding.logoUrl}}`, `{{branding.logoFooterUrl}}`, `{{branding.primaryColor}}`, `{{web.url}}`.
+
+        `OTP_CODE` y `PASSWORD_RESET` los renderiza Keycloak (vía el Authenticator
+        SPI / theme del programa), pero su plantilla se administra aquí — una sola
+        fuente de branding de correo.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/mail-templates" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+      responses:
+        '200':
+          description: Las 12 plantillas con su estado y parámetros
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MailTemplateSummary'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/mail-templates/{templateType}:
+    get:
+      operationId: getMailTemplate
+      tags: [mail-templates]
+      summary: Obtener una plantilla (HTML actual y parámetros)
+      description: >
+        Devuelve el HTML vigente (custom o default), el asunto y la lista de
+        parámetros disponibles del tipo — lo que el equipo de diseño necesita
+        para producir la pieza.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/mail-templates/POINTS_REDEEMED" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - $ref: '#/components/parameters/TemplateType'
+      responses:
+        '200':
+          description: Plantilla vigente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MailTemplate'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    put:
+      operationId: updateMailTemplate
+      tags: [mail-templates]
+      summary: Subir el HTML de una plantilla
+      description: |
+        Sube el HTML **diseñado externamente** (el equipo de diseño del cliente
+        lo produce y lo entrega; el admin lo carga aquí) junto con el asunto.
+
+        **Validaciones al subir:** placeholders con sintaxis `{{param}}`;
+        cualquier placeholder que NO esté en la lista de parámetros del tipo →
+        `422` (`unknown-template-param`); los parámetros marcados como
+        requeridos del tipo deben estar presentes → `422`
+        (`missing-required-param`); se sanitiza el HTML (sin scripts embebidos ni
+        recursos externos no permitidos); máximo 300 KB.
+
+        Al guardar, la plantilla pasa a `CUSTOM`; `DELETE` no existe — para
+        volver al diseño estándar se sube `"source": "DEFAULT"` vía este mismo
+        PUT sin html.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PUT "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/mail-templates/POINTS_REDEEMED" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"subject":"¡Tu canje está confirmado, {{participant.firstName}}!","html":"<html>… {{redemption.items}} … {{points.balance}} …</html>"}'
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - $ref: '#/components/parameters/TemplateType'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MailTemplateUpdate'
+      responses:
+        '200':
+          description: Plantilla actualizada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MailTemplate'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413':
+          description: El HTML excede el máximo permitido (300 KB).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: Placeholder desconocido, parámetro requerido ausente, o HTML rechazado por la sanitización.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                paramDesconocido:
+                  summary: Placeholder que el tipo no soporta
+                  value:
+                    type: "https://apis.promotick.com/problems/unknown-template-param"
+                    title: "Parámetro desconocido en la plantilla"
+                    status: 422
+                    detail: "El placeholder {{points.amont}} no existe para POINTS_REDEEMED — ¿quisiste decir {{points.amount}}?"
+                    instance: "/api/v1/programs/prg_el-tornillo/mail-templates/POINTS_REDEEMED"
+                    correlationId: "c0rr-1234"
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/mail-templates/{templateType}/test-send:
+    post:
+      operationId: testSendMailTemplate
+      tags: [mail-templates]
+      summary: Enviar una prueba de la plantilla
+      description: >
+        Renderiza la plantilla vigente con datos de ejemplo (o los que envíes en
+        `sampleData`) y la envía a la dirección indicada — para que el admin
+        valide el diseño real en bandeja antes de activarla. No genera ningún
+        movimiento ni evento de negocio.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/mail-templates/POINTS_REDEEMED/test-send" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 7f9c2e10-4b3a-4f6d-9e21-abc123def456" \
+              -H "Content-Type: application/json" \
+              -d '{"to":"diseno@el-tornillo.com"}'
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CatalogId'
+        - $ref: '#/components/parameters/TemplateType'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to]
+              properties:
+                to:
+                  type: string
+                  format: email
+                  example: "diseno@el-tornillo.com"
+                sampleData:
+                  type: object
+                  description: Valores de ejemplo por parámetro (los ausentes usan datos de muestra de la plataforma).
+                  additionalProperties: { type: string }
+      responses:
+        '202':
+          description: Prueba encolada para envío.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [QUEUED], example: "QUEUED" }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /brands:
+    get:
+      operationId: listBrands
+      tags: [brands]
+      summary: Listado paginado de marcas
+      description: |
+        Marcas del tenant, paginadas y filtrables por texto libre y estado.
+        La Web las usa para armar el filtro por marca del catálogo; el Admin,
+        para el mantenimiento. Con `format=xlsx` exporta el listado a Excel.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>sp_marca_listar</code>. En el monolito la marca vivía
+        duplicada como texto libre en cada producto; aquí es un maestro con
+        identidad propia.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-catalogo.internal/api/v1/brands?query=bosch&status=ACTIVE&page=0&size=20" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: query
+          in: query
+          required: false
+          description: Búsqueda de texto libre sobre el nombre de la marca.
+          schema:
+            type: string
+            example: "bosch"
+        - name: status
+          in: query
+          required: false
+          description: Por defecto devuelve todas; filtra por estado si se indica.
+          schema:
+            $ref: '#/components/schemas/BrandStatus'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Format'
+      responses:
+        '200':
+          description: Página de marcas (JSON) o archivo Excel si `format=xlsx`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BrandPage'
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+                description: Exportación a Excel (cuando `format=xlsx`).
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+    post:
+      operationId: createBrand
+      tags: [brands]
+      summary: Crear una marca
+      description: >
+        Alta de una marca del tenant. El nombre es único dentro del tenant
+        (la unicidad se valida sin distinguir mayúsculas). Los productos la
+        referencian por `brandId`.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-catalogo.internal/api/v1/brands" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 7f9c2e10-4b3a-4f6d-9e21-abc123def456" \
+              -H "Content-Type: application/json" \
+              -d '{"name":"Bosch","logoUrl":"https://assets.promotick.com/brd/bosch.png"}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BrandCreate'
+      responses:
+        '201':
+          description: Marca creada.
+          headers:
+            Location:
+              description: URL de la marca creada.
+              schema:
+                type: string
+                example: /api/v1/brands/brd_bosch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Brand'
+        '200':
+          description: Repetición idempotente (misma `Idempotency-Key`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Brand'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Misma `Idempotency-Key` con cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: Regla de negocio no satisfecha (nombre de marca duplicado en el tenant).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /brands/{brandId}:
+    put:
+      operationId: updateBrand
+      tags: [brands]
+      summary: Actualizar una marca
+      description: >
+        Edita nombre y/o logo de la marca. El cambio se refleja en todos los
+        productos que la referencian (publica `catalog.updated.v1` para
+        invalidar las páginas cacheadas).
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PUT "http://core-catalogo.internal/api/v1/brands/brd_bosch" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"name":"Bosch Professional","logoUrl":"https://assets.promotick.com/brd/bosch-professional.png"}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/BrandId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BrandUpdate'
+      responses:
+        '200':
+          description: Marca actualizada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Brand'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: Regla de negocio no satisfecha (nombre de marca duplicado en el tenant).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /brands/{brandId}/status:
+    patch:
+      operationId: changeBrandStatus
+      tags: [brands]
+      summary: Activar o desactivar una marca
+      description: >
+        Cambia la visibilidad de la marca sin borrarla (una marca referenciada
+        por productos nunca se elimina). Una marca INACTIVE deja de ofrecerse
+        en los filtros de la web, pero los productos que la referencian
+        conservan el `brandId`.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PATCH "http://core-catalogo.internal/api/v1/brands/brd_bosch/status" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"status":"INACTIVE","reason":"La marca salió del portafolio del proveedor"}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/BrandId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status, reason]
+              properties:
+                status:
+                  $ref: '#/components/schemas/BrandStatus'
+                reason:
+                  type: string
+                  description: Motivo del cambio (auditoría).
+                  example: "La marca salió del portafolio del proveedor"
+      responses:
+        '200':
+          description: Estado actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Brand'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/reports/product-visits:
+    get:
+      operationId: reportProductVisits
+      tags: [reports]
+      summary: Productos más visitados (reporte agregado)
+      description: |
+        Productos más visitados del catálogo (tier) en el período, ordenados
+        por visitas descendentes, con conteo de visitas y de visitantes
+        únicos. Con `format=xlsx` devuelve el archivo Excel.
+
+        **Ingesta:** este reporte NO se alimenta por API síncrona — las webs
+        (dedicadas o SaaS, vía su BFF) publican el evento
+        `catalog.product.viewed.v1` en Kafka y este Core lo agrega. La
+        agregación es near-real-time; el reporte puede tener minutos de rezago.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/reports/product-visits?from=2026-08-01&to=2026-08-17&page=0&size=50" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - name: from
+          in: query
+          required: false
+          description: Inicio del período (inclusive). Sin `from`, últimos 30 días.
+          schema: { type: string, format: date, example: "2026-08-01" }
+        - name: to
+          in: query
+          required: false
+          description: Fin del período (inclusive). Sin `to`, hoy.
+          schema: { type: string, format: date, example: "2026-08-17" }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Format'
+      responses:
+        '200':
+          description: Página del agregado (JSON) o archivo Excel si `format=xlsx`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductVisitReportPage'
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+                description: Exportación a Excel (cuando `format=xlsx`).
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /catalogs/{catalogId}/reports/category-visits:
+    get:
+      operationId: reportCategoryVisits
+      tags: [reports]
+      summary: Categorías más visitadas (reporte agregado)
+      description: |
+        Categorías más visitadas del catálogo (tier) en el período, ordenadas
+        por visitas descendentes, con conteo de visitas y de visitantes
+        únicos. Con `format=xlsx` devuelve el archivo Excel.
+
+        **Ingesta:** este reporte NO se alimenta por API síncrona — las webs
+        (dedicadas o SaaS, vía su BFF) publican el evento
+        `catalog.product.viewed.v1` en Kafka (que lleva la categoría del
+        producto visto) y este Core lo agrega por categoría. La agregación es
+        near-real-time; el reporte puede tener minutos de rezago.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-catalogo.internal/api/v1/catalogs/cat_el-tornillo_main/reports/category-visits?from=2026-08-01&to=2026-08-17&page=0&size=50" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - name: from
+          in: query
+          required: false
+          description: Inicio del período (inclusive). Sin `from`, últimos 30 días.
+          schema: { type: string, format: date, example: "2026-08-01" }
+        - name: to
+          in: query
+          required: false
+          description: Fin del período (inclusive). Sin `to`, hoy.
+          schema: { type: string, format: date, example: "2026-08-17" }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Format'
+      responses:
+        '200':
+          description: Página del agregado (JSON) o archivo Excel si `format=xlsx`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryVisitReportPage'
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+                description: Exportación a Excel (cuando `format=xlsx`).
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+components:
+  securitySchemes:
+    internalAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >
+        JWT interno de servicio-a-servicio emitido/propagado por el Gateway
+        (además del mTLS a nivel de transporte).
+
+  parameters:
+    UIRequestHeader:
+      name: X-UIRequest
+      in: header
+      required: true
+      description: Contexto de tenant resuelto y firmado por el Gateway.
+      schema:
+        type: string
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: true
+      description: Identificador de correlación propagado end-to-end (OpenTelemetry).
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Clave de idempotencia para operaciones con efecto (creación, descuento/restauración de stock).
+      schema:
+        type: string
+        format: uuid
+    CatalogId:
+      name: catalogId
+      in: path
+      required: true
+      schema:
+        type: string
+        example: "cat_el-tornillo_main"
+    CategoryId:
+      name: categoryId
+      in: path
+      required: true
+      schema:
+        type: string
+        example: "ctg_electricas"
+    BannerId:
+      name: bannerId
+      in: path
+      required: true
+      schema: { type: string, example: "bnr_home_septiembre" }
+    FaqId:
+      name: faqId
+      in: path
+      required: true
+      schema: { type: string, example: "faq_como_canjeo" }
+    TemplateType:
+      name: templateType
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/MailTemplateType'
+    DiscountId:
+      name: discountId
+      in: path
+      required: true
+      schema:
+        type: string
+        example: "dsc_repuestos20"
+    ProductId:
+      name: productId
+      in: path
+      required: true
+      schema:
+        type: string
+        example: "prd_taladro_20v"
+    Page:
+      name: page
+      in: query
+      required: false
+      description: Número de página, base 0.
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Size:
+      name: size
+      in: query
+      required: false
+      description: Tamaño de página.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Format:
+      name: format
+      in: query
+      required: false
+      description: Formato de salida — json (default) o xlsx para exportación a Excel.
+      schema:
+        type: string
+        enum: [json, xlsx]
+        default: json
+    BrandId:
+      name: brandId
+      in: path
+      required: true
+      schema:
+        type: string
+        example: "brd_bosch"
+
+  responses:
+    BadRequest:
+      description: Request malformado (validación sintáctica).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: Token ausente o inválido.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: El recurso no pertenece al tenant del UIRequest, o el scope no autoriza la operación.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: Recurso no encontrado (dentro del tenant del UIRequest).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InternalError:
+      description: Error interno no manejado.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  schemas:
+    Problem:
+      type: object
+      description: Formato estándar de error (Problem Details, RFC 9457 — obsoleta a RFC 7807), común a todos los Cores.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri
+          example: "https://apis.promotick.com/problems/out-of-stock"
+        title:
+          type: string
+          example: "Sin stock disponible"
+        status:
+          type: integer
+          example: 422
+        detail:
+          type: string
+          example: "El producto tiene 0 unidades disponibles; se solicitó 1."
+        instance:
+          type: string
+          format: uri-reference
+          description: URI que identifica la ocurrencia específica del problema (ej. la ruta del request que falló).
+          example: "/api/v1/catalogs/cat_el-tornillo_main/products"
+        correlationId:
+          type: string
+          example: "c0rr-1234"
+
+    CatalogCreate:
+      type: object
+      required: [name, slug]
+      properties:
+        name:
+          type: string
+          example: "Catálogo principal"
+        maxCategoryDepth:
+          type: integer
+          minimum: 1
+          maximum: 4
+          default: 2
+          description: >
+            Niveles de anidación de categorías permitidos en este catálogo
+            (1 = solo categorías planas; 2 = categoría + subcategoría, como el
+            monolito hoy). Configurable por Empresa desde el Admin/Consola.
+          example: 2
+        branding:
+          $ref: '#/components/schemas/BrandingTheme'
+        modules:
+          $ref: '#/components/schemas/ModuleFlags'
+        slug:
+          type: string
+          description: Identificador legible, único dentro del programa (se usa en keys de Redis).
+          pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+          example: "main"
+
+    Catalog:
+      type: object
+      required: [id, programId, name, slug, version, createdAt]
+      properties:
+        id:
+          type: string
+          example: "cat_el-tornillo_main"
+        programId:
+          type: string
+          example: "prg_el-tornillo"
+        name:
+          type: string
+          example: "Catálogo principal"
+        slug:
+          type: string
+          example: "main"
+        version:
+          type: integer
+          description: Versión del catálogo — se incrementa en cada escritura; gobierna la invalidación de caché en Redis.
+          example: 17
+        maxCategoryDepth:
+          type: integer
+          description: Niveles de anidación de categorías permitidos (regla que createCategory hace cumplir).
+          example: 2
+        branding:
+          $ref: '#/components/schemas/BrandingTheme'
+        modules:
+          $ref: '#/components/schemas/ModuleFlags'
+        productCount:
+          type: integer
+          example: 340
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-08-01T12:00:00Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2026-08-15T09:30:00Z"
+
+    CatalogPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Catalog'
+        page:
+          type: integer
+          example: 0
+        size:
+          type: integer
+          example: 20
+        totalItems:
+          type: integer
+          example: 3
+        totalPages:
+          type: integer
+          example: 1
+
+    CategoryCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          example: "Herramientas eléctricas"
+        imageUrl:
+          type: string
+          format: uri
+          example: "https://assets.promotick.com/ctg/electricas.png"
+        parentId:
+          type: string
+          description: Si se envía, la categoría se crea como subcategoría de esta.
+          example: "ctg_herramientas"
+        sortOrder:
+          type: integer
+          example: 2
+          description: Posición dentro de su nivel.
+
+    CategoryUpdate:
+      type: object
+      description: Campos actualizables (los ausentes no cambian).
+      properties:
+        name:
+          type: string
+          example: "Herramientas eléctricas e inalámbricas"
+        parentId:
+          type: string
+          example: "ctg_herramientas"
+          description: Mover la categoría bajo otro padre (null la vuelve raíz).
+          nullable: true
+        sortOrder:
+          type: integer
+          example: 2
+
+    Category:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          example: "ctg_electricas"
+        name:
+          type: string
+          example: "Herramientas eléctricas"
+        imageUrl:
+          type: string
+          format: uri
+          example: "https://assets.promotick.com/ctg/electricas.png"
+        status:
+          type: string
+          enum: [ACTIVE, INACTIVE]
+        parentId:
+          type: string
+          example: "ctg_herramientas"
+          nullable: true
+        sortOrder:
+          type: integer
+          example: 1
+        productCount:
+          type: integer
+          example: 48
+          description: Productos activos en esta categoría (incluye subcategorías).
+        children:
+          type: array
+          description: Subcategorías anidadas.
+          items:
+            $ref: '#/components/schemas/Category'
+
+    ProductStatus:
+      type: string
+      enum: [ACTIVE, INACTIVE]
+
+    ProductCreate:
+      type: object
+      required: [name, categoryId, points]
+      properties:
+        name:
+          type: string
+          example: "Taladro percutor 20V"
+        description:
+          type: string
+          example: "Taladro percutor inalámbrico 20V con dos baterías y maletín."
+        categoryId:
+          type: string
+          example: "ctg_electricas"
+        brand:
+          type: string
+          deprecated: true
+          description: >
+            DEPRECADO — texto libre heredado del monolito. Usa `brandId`
+            (referencia al maestro `/brands`). Se mantiene solo durante la
+            migración y se eliminará en una versión mayor.
+          example: "DeWalt"
+        brandId:
+          type: string
+          nullable: true
+          description: >
+            Marca del producto — referencia al maestro de marcas (`/brands`).
+            `null` (o ausente) = producto sin marca.
+          example: "brd_dewalt"
+        points:
+          type: integer
+          minimum: 1
+          description: Precio del producto en puntos.
+          example: 4500
+        regularPoints:
+          type: integer
+          example: 5000
+          description: Precio regular (para mostrar descuento/promoción si difiere de `points`).
+        stock:
+          type: integer
+          example: 25
+          minimum: 0
+          default: 0
+        images:
+          type: array
+          items:
+            type: string
+            format: uri
+            example: "https://assets.promotick.com/prd/taladro-20v.png"
+        redemptionLimit:
+          $ref: '#/components/schemas/RedemptionLimit'
+
+    ProductUpdate:
+      type: object
+      description: Campos actualizables de la ficha (los ausentes no cambian). El stock se maneja en su propio recurso.
+      properties:
+        name:
+          type: string
+          example: "Taladro percutor 20V XR"
+        description:
+          type: string
+          example: "Versión XR con motor sin escobillas."
+        categoryId:
+          type: string
+          example: "ctg_electricas"
+        brand:
+          type: string
+          deprecated: true
+          description: >
+            DEPRECADO — texto libre heredado del monolito. Usa `brandId`
+            (referencia al maestro `/brands`). Se mantiene solo durante la
+            migración y se eliminará en una versión mayor.
+          example: "DeWalt"
+        brandId:
+          type: string
+          nullable: true
+          description: >
+            Marca del producto — referencia al maestro de marcas (`/brands`).
+            `null` (o ausente) = producto sin marca.
+          example: "brd_dewalt"
+        points:
+          type: integer
+          example: 4200
+          minimum: 1
+        regularPoints:
+          type: integer
+          example: 5000
+        images:
+          type: array
+          items:
+            type: string
+            format: uri
+            example: "https://assets.promotick.com/prd/taladro-20v.png"
+        redemptionLimit:
+          $ref: '#/components/schemas/RedemptionLimit'
+
+    Product:
+      type: object
+      required: [id, catalogId, name, categoryId, points, status, createdAt]
+      properties:
+        id:
+          type: string
+          example: "prd_taladro_20v"
+        catalogId:
+          type: string
+          example: "cat_el-tornillo_main"
+        name:
+          type: string
+          example: "Taladro percutor 20V"
+        description:
+          type: string
+          example: "Taladro percutor inalámbrico 20V con dos baterías y maletín."
+        categoryId:
+          type: string
+          example: "ctg_electricas"
+        brand:
+          type: string
+          deprecated: true
+          description: >
+            DEPRECADO — texto libre heredado del monolito. Usa `brandId`
+            (referencia al maestro `/brands`). Se mantiene solo durante la
+            migración y se eliminará en una versión mayor.
+          example: "DeWalt"
+        brandId:
+          type: string
+          nullable: true
+          description: >
+            Marca del producto — referencia al maestro de marcas (`/brands`).
+            `null` (o ausente) = producto sin marca.
+          example: "brd_dewalt"
+        points:
+          type: integer
+          example: 4500
+        regularPoints:
+          type: integer
+          example: 5000
+        status:
+          $ref: '#/components/schemas/ProductStatus'
+        stock:
+          type: integer
+          example: 25
+        images:
+          type: array
+          items:
+            type: string
+            format: uri
+            example: "https://assets.promotick.com/prd/taladro-20v.png"
+        redemptionLimit:
+          $ref: '#/components/schemas/RedemptionLimit'
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-08-01T12:00:00Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2026-08-15T09:30:00Z"
+
+    ProductPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Product'
+        page:
+          type: integer
+          example: 0
+        size:
+          type: integer
+          example: 20
+        totalItems:
+          type: integer
+          example: 340
+        totalPages:
+          type: integer
+          example: 17
+
+    BrandStatus:
+      type: string
+      enum: [ACTIVE, INACTIVE]
+
+    BrandCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          description: Nombre de la marca — único dentro del tenant.
+          example: "Bosch"
+        logoUrl:
+          type: string
+          format: uri
+          description: Logo de la marca (opcional).
+          example: "https://assets.promotick.com/brd/bosch.png"
+
+    BrandUpdate:
+      type: object
+      description: Campos actualizables (los ausentes no cambian).
+      properties:
+        name:
+          type: string
+          example: "Bosch Professional"
+        logoUrl:
+          type: string
+          format: uri
+          example: "https://assets.promotick.com/brd/bosch-professional.png"
+
+    Brand:
+      type: object
+      required: [id, name, status, createdAt]
+      properties:
+        id:
+          type: string
+          example: "brd_bosch"
+        name:
+          type: string
+          example: "Bosch"
+        logoUrl:
+          type: string
+          format: uri
+          example: "https://assets.promotick.com/brd/bosch.png"
+        status:
+          $ref: '#/components/schemas/BrandStatus'
+        productCount:
+          type: integer
+          readOnly: true
+          description: Cantidad de productos del tenant que referencian la marca (calculado).
+          example: 42
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-08-01T12:00:00Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2026-08-15T09:30:00Z"
+
+    BrandPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Brand'
+        page:
+          type: integer
+          example: 0
+        size:
+          type: integer
+          example: 20
+        totalItems:
+          type: integer
+          example: 18
+        totalPages:
+          type: integer
+          example: 1
+
+    RedemptionLimit:
+      type: object
+      description: >
+        Regla de frecuencia de canje del producto — cuántas veces puede
+        canjearlo un mismo participante en un período.
+      required: [enabled]
+      properties:
+        enabled:
+          type: boolean
+          default: false
+        maxPerParticipant:
+          type: integer
+          minimum: 1
+          description: Canjes permitidos por participante dentro del período.
+          example: 1
+        periodDays:
+          type: integer
+          minimum: 1
+          description: Duración del período en días.
+          example: 90
+
+    Availability:
+      type: object
+      required: [productId, stock, status]
+      properties:
+        productId:
+          type: string
+          example: "prd_taladro_20v"
+        stock:
+          type: integer
+          example: 25
+        status:
+          $ref: '#/components/schemas/ProductStatus'
+        redemptionLimit:
+          $ref: '#/components/schemas/RedemptionLimit'
+        canRedeem:
+          type: boolean
+          description: >
+            Solo presente si la consulta incluyó `participantId`: si ese
+            participante puede canjear ahora (stock + frecuencia).
+
+    StockOperation:
+      type: object
+      required: [quantity, participantId, reference]
+      properties:
+        quantity:
+          type: integer
+          minimum: 1
+          example: 1
+        participantId:
+          type: string
+          description: Participante del canje — necesario para validar/registrar la frecuencia de canje.
+          example: "prt_8f2c1a"
+        reference:
+          $ref: '#/components/schemas/Reference'
+
+    Reference:
+      type: object
+      description: Entidad de negocio asociada a la operación (pedido/canje).
+      required: [type, id]
+      properties:
+        type:
+          type: string
+          enum: [ORDER, OTHER]
+        id:
+          type: string
+          example: "ord_20260817_0042"
+
+    BulkFileUpload:
+      type: object
+      required: [file]
+      properties:
+        file:
+          type: string
+          format: binary
+          description: Archivo Excel (.xlsx) o CSV con las filas a cargar — máximo ~10.000 filas / 10 MB.
+        notes:
+          type: string
+          description: Nota opcional del operador (auditoría).
+          example: "Reposición catálogo agosto"
+
+    BatchAccepted:
+      type: object
+      description: >
+        Acuse de recepción de un lote asíncrono (productos o assets) —
+        nombre compartido con los demás contratos que exponen cargas masivas.
+      required: [batchId, fileName, statusUrl]
+      properties:
+        batchId:
+          type: string
+          example: "bat_01j6a2"
+        fileName:
+          type: string
+          example: "catalogo_agosto.xlsx"
+        statusUrl:
+          type: string
+          example: "/api/v1/catalogs/cat_el-tornillo_main/product-batches/bat_01j6a2"
+
+    BatchStatus:
+      type: object
+      description: >
+        Estado de un lote asíncrono — nombre compartido con los demás contratos
+        que exponen cargas masivas. La unidad de procesamiento es la "fila":
+        en `product-batches` cada fila es una fila del Excel; en
+        `asset-batches` cada fila es un archivo del comprimido.
+      required: [batchId, status, totalRows, processed, succeeded, failed]
+      properties:
+        batchId:
+          type: string
+          example: "bat_01j6a2"
+        status:
+          type: string
+          enum: [PROCESSING, COMPLETED, COMPLETED_WITH_ERRORS, FAILED]
+        totalRows:
+          type: integer
+          example: 340
+        processed:
+          type: integer
+          example: 340
+        succeeded:
+          type: integer
+          example: 335
+        failed:
+          type: integer
+          example: 5
+        errors:
+          type: array
+          description: >
+            Detalle de filas fallidas (índice y motivo). En `asset-batches`,
+            `rowIndex` es la posición del archivo dentro del comprimido.
+          items:
+            type: object
+            required: [rowIndex, problem]
+            properties:
+              rowIndex:
+                type: integer
+                example: 42
+              problem:
+                $ref: '#/components/schemas/Problem'
+
+    AssetUploaded:
+      type: object
+      required: [assetId, url]
+      properties:
+        assetId: { type: string, example: "ast_01j8f2" }
+        url:
+          type: string
+          format: uri
+          example: "https://assets.promotick.com/cat/el-tornillo/taladro-20v.png"
+        contentType: { type: string, example: "image/png" }
+        sizeBytes: { type: integer, example: 184320 }
+
+    DiscountCreate:
+      type: object
+      required: [name, points, validFrom, validTo]
+      properties:
+        name: { type: string, example: "20% en repuestos" }
+        description: { type: string, example: "Cupón de 20% de descuento en repuestos participantes" }
+        points: { type: integer, minimum: 1, example: 800 }
+        validFrom: { type: string, format: date, example: "2026-09-01" }
+        validTo: { type: string, format: date, example: "2026-09-30" }
+        imageUrl:
+          type: string
+          format: uri
+          example: "https://assets.promotick.com/dsc/repuestos20.png"
+
+    DiscountUpdate:
+      type: object
+      description: Campos actualizables (los ausentes no cambian).
+      properties:
+        name: { type: string, example: "20% en repuestos" }
+        description: { type: string, example: "Cupón de 20% de descuento en repuestos participantes" }
+        points: { type: integer, minimum: 1, example: 700 }
+        validFrom: { type: string, format: date, example: "2026-09-01" }
+        validTo: { type: string, format: date, example: "2026-10-15" }
+        imageUrl:
+          type: string
+          format: uri
+          example: "https://assets.promotick.com/dsc/repuestos20.png"
+
+    Discount:
+      type: object
+      required: [id, catalogId, name, points, validFrom, validTo, status]
+      properties:
+        id: { type: string, example: "dsc_repuestos20" }
+        catalogId: { type: string, example: "cat_el-tornillo_main" }
+        name: { type: string, example: "20% en repuestos" }
+        description: { type: string, example: "Cupón de 20% de descuento en repuestos participantes" }
+        code:
+          type: string
+          description: >
+            Código de cupón que el participante ingresa en el checkout para
+            aplicar el descuento a su pedido (opcional — no todo descuento se
+            aplica por código). Es el `code` que viaja en el bloque `discount`
+            del canje en el Core de Puntos. REQUIERE VALIDACIÓN de negocio:
+            las reglas de VALOR del descuento (porcentaje vs. puntos fijos)
+            siguen pendientes con el dueño de descuentos de cupón.
+          example: "REPUESTOS20"
+        points: { type: integer, example: 800 }
+        validFrom: { type: string, format: date, example: "2026-09-01" }
+        validTo: { type: string, format: date, example: "2026-09-30" }
+        status: { type: string, enum: [ACTIVE, INACTIVE] }
+        imageUrl:
+          type: string
+          format: uri
+          example: "https://assets.promotick.com/dsc/repuestos20.png"
+
+    DiscountPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Discount'
+        page: { type: integer, example: 0 }
+        size: { type: integer, example: 20 }
+        totalItems: { type: integer, example: 6 }
+        totalPages: { type: integer, example: 1 }
+
+    BrandingTheme:
+      type: object
+      required: [logoUrl, fontFamily, colors]
+      properties:
+        logoUrl:
+          type: string
+          format: uri
+          example: "https://assets.promotick.com/tenants/el-tornillo/logo.png"
+          description: Logo principal (formatos y peso máximo definidos en el style guide de assets).
+        logoDarkUrl:
+          type: string
+          format: uri
+          example: "https://assets.promotick.com/tenants/el-tornillo/logo-dark.png"
+          description: Variante del logo para fondos oscuros (opcional).
+        faviconUrl:
+          type: string
+          format: uri
+          example: "https://assets.promotick.com/tenants/el-tornillo/favicon.png"
+          description: Favicon de la web para este tier (ICO/PNG/SVG, 32×32 o superior).
+        logoFooterUrl:
+          type: string
+          format: uri
+          example: "https://assets.promotick.com/tenants/el-tornillo/logo-footer.png"
+          description: Logo del footer de la web y de los mailings (variante compacta/monocroma) — es el {{branding.logoFooterUrl}} de las plantillas.
+        fontFamily:
+          type: string
+          description: >
+            Tipografía del programa. Por defecto se elige de la librería curada
+            de fuentes de la plataforma; si la fuente requerida no existe en la
+            librería, se sube vía POST /catalogs/{catalogId}/font-assets y queda
+            disponible SOLO para ese programa (decisión ADR-012a).
+          example: "Inter"
+        colors:
+          type: object
+          required: [primary, secondary, background]
+          properties:
+            primary:
+              type: string
+              pattern: '^#[0-9A-Fa-f]{6}$'
+              example: "#C8102E"
+            secondary:
+              type: string
+              pattern: '^#[0-9A-Fa-f]{6}$'
+              example: "#1A1A1A"
+            background:
+              type: string
+              pattern: '^#[0-9A-Fa-f]{6}$'
+              example: "#FFFFFF"
+        welcomeImageUrl:
+          type: string
+          format: uri
+          example: "https://assets.promotick.com/tenants/el-tornillo/bienvenida.png"
+          description: Imagen de bienvenida de la web del programa.
+        popupImageUrl:
+          type: string
+          format: uri
+          example: "https://assets.promotick.com/tenants/el-tornillo/popup-agosto.png"
+          description: Popup de inicio de la web del programa.
+
+    ModuleFlags:
+      type: object
+      description: >
+        Módulos habilitados del programa. Extensible: módulos nuevos se agregan
+        como propiedades nuevas con default false.
+      properties:
+        catalog:
+          type: boolean
+          description: Catálogo de productos visible (viewCatalogoProductos).
+          default: true
+        points:
+          type: boolean
+          description: Sección de puntos visible (viewPuntos).
+          default: true
+        quotes:
+          type: boolean
+          description: Cotizaciones (viewCotizacion).
+          default: false
+        training:
+          type: boolean
+          description: Capacitaciones (viewCapacitaciones).
+          default: false
+        goals:
+          type: boolean
+          description: Metas (viewMiMeta).
+          default: false
+        invoices:
+          type: boolean
+          description: Facturas (viewFacturas).
+          default: false
+        surveys:
+          type: boolean
+          description: Encuestas (moduloEncuesta).
+          default: false
+        campaigns:
+          type: boolean
+          description: Campañas (tieneCampania).
+          default: false
+        referrals:
+          type: boolean
+          description: Referidos (tieneReferidos).
+          default: false
+
+    BannerCreate:
+      type: object
+      required: [placement, imageUrl, validFrom, validTo]
+      properties:
+        placement: { type: string, enum: [HOME, FLOATING, POPUP] }
+        imageUrl:
+          type: string
+          format: uri
+          example: "https://assets.promotick.com/bnr/septiembre.png"
+        linkUrl:
+          type: string
+          format: uri
+          description: Destino opcional al hacer clic.
+          example: "https://el-tornillo.puntos.promotick.com/catalogo"
+        sortOrder: { type: integer, example: 1 }
+        validFrom: { type: string, format: date, example: "2026-09-01" }
+        validTo: { type: string, format: date, example: "2026-09-30" }
+        segmentId:
+          type: string
+          deprecated: true
+          description: >
+            DEPRECADO — usa `segmentIds` (targeting por múltiples segmentos).
+            Se mantiene solo por compatibilidad y se eliminará en una versión
+            mayor.
+          example: "seg_vendedores"
+        segmentIds:
+          type: array
+          description: >
+            Segmentos del Core de Participantes a los que se dirige el
+            banner/popup: se muestra solo a los participantes de al menos uno
+            de estos segmentos (vacío/ausente = lo ven todos).
+          items:
+            type: string
+            example: "seg_vendedores_lima_sur"
+          example: ["seg_vendedores_lima_sur"]
+
+    BannerUpdate:
+      type: object
+      description: Campos actualizables (los ausentes no cambian).
+      properties:
+        imageUrl: { type: string, format: uri, example: "https://assets.promotick.com/bnr/septiembre-v2.png" }
+        linkUrl: { type: string, format: uri, example: "https://el-tornillo.puntos.promotick.com/catalogo" }
+        sortOrder: { type: integer, example: 2 }
+        validFrom: { type: string, format: date, example: "2026-09-01" }
+        validTo: { type: string, format: date, example: "2026-10-15" }
+        segmentId:
+          type: string
+          deprecated: true
+          description: DEPRECADO — usa `segmentIds`. Se mantiene solo por compatibilidad.
+          example: "seg_vendedores"
+        segmentIds:
+          type: array
+          description: >
+            Segmentos del Core de Participantes a los que se dirige el
+            banner/popup: se muestra solo a los participantes de al menos uno
+            de estos segmentos (vacío/ausente = lo ven todos).
+          items:
+            type: string
+            example: "seg_vendedores_lima_sur"
+          example: ["seg_vendedores_lima_sur"]
+
+    Banner:
+      type: object
+      required: [id, catalogId, placement, imageUrl, status, validFrom, validTo]
+      properties:
+        id: { type: string, example: "bnr_home_septiembre" }
+        catalogId: { type: string, example: "cat_el-tornillo_main" }
+        placement: { type: string, enum: [HOME, FLOATING, POPUP] }
+        imageUrl: { type: string, format: uri, example: "https://assets.promotick.com/bnr/septiembre.png" }
+        linkUrl: { type: string, format: uri, example: "https://el-tornillo.puntos.promotick.com/catalogo" }
+        sortOrder: { type: integer, example: 1 }
+        validFrom: { type: string, format: date, example: "2026-09-01" }
+        validTo: { type: string, format: date, example: "2026-09-30" }
+        segmentId:
+          type: string
+          deprecated: true
+          description: DEPRECADO — usa `segmentIds`. Se mantiene solo por compatibilidad.
+          example: "seg_vendedores"
+        segmentIds:
+          type: array
+          description: >
+            Segmentos del Core de Participantes a los que se dirige el
+            banner/popup: se muestra solo a los participantes de al menos uno
+            de estos segmentos (vacío/ausente = lo ven todos).
+          items:
+            type: string
+            example: "seg_vendedores_lima_sur"
+          example: ["seg_vendedores_lima_sur"]
+        status: { type: string, enum: [ACTIVE, INACTIVE] }
+
+    BannerPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Banner'
+        page: { type: integer, example: 0 }
+        size: { type: integer, example: 20 }
+        totalItems: { type: integer, example: 4 }
+        totalPages: { type: integer, example: 1 }
+
+    ProductVisitAggregate:
+      type: object
+      description: >
+        Agregado de visitas de un producto en el período — alimentado por los
+        eventos `catalog.product.viewed.v1` de Kafka.
+      required: [productId, productName, visits, uniqueVisitors]
+      properties:
+        productId:
+          type: string
+          example: "prd_taladro_20v"
+        productName:
+          type: string
+          example: "Taladro percutor 20V"
+        categoryId:
+          type: string
+          example: "ctg_electricas"
+        categoryName:
+          type: string
+          example: "Herramientas eléctricas"
+        brandId:
+          type: string
+          nullable: true
+          example: "brd_dewalt"
+        visits:
+          type: integer
+          description: Total de vistas de la ficha del producto en el período.
+          example: 1840
+        uniqueVisitors:
+          type: integer
+          description: Participantes distintos que vieron la ficha en el período.
+          example: 615
+
+    ProductVisitReportPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductVisitAggregate'
+        page: { type: integer, example: 0 }
+        size: { type: integer, example: 50 }
+        totalItems: { type: integer, example: 120 }
+        totalPages: { type: integer, example: 3 }
+
+    CategoryVisitAggregate:
+      type: object
+      description: >
+        Agregado de visitas de una categoría en el período — derivado de la
+        categoría de los eventos `catalog.product.viewed.v1` de Kafka.
+      required: [categoryId, categoryName, visits, uniqueVisitors]
+      properties:
+        categoryId:
+          type: string
+          example: "ctg_electricas"
+        categoryName:
+          type: string
+          example: "Herramientas eléctricas"
+        visits:
+          type: integer
+          description: Total de vistas de productos de la categoría en el período.
+          example: 5230
+        uniqueVisitors:
+          type: integer
+          description: Participantes distintos que vieron productos de la categoría en el período.
+          example: 980
+
+    CategoryVisitReportPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CategoryVisitAggregate'
+        page: { type: integer, example: 0 }
+        size: { type: integer, example: 50 }
+        totalItems: { type: integer, example: 14 }
+        totalPages: { type: integer, example: 1 }
+
+    FaqCreate:
+      type: object
+      required: [question, answer]
+      properties:
+        question: { type: string, example: "¿Cómo canjeo mis puntos?" }
+        answer: { type: string, example: "Ingresa al catálogo, elige tu producto y confirma el canje." }
+        sortOrder: { type: integer, example: 1 }
+
+    FaqUpdate:
+      type: object
+      description: Campos actualizables (los ausentes no cambian).
+      properties:
+        question: { type: string, example: "¿Cómo canjeo mis puntos?" }
+        answer: { type: string, example: "Ingresa al catálogo, elige tu producto, revisa tu dirección y confirma el canje." }
+        sortOrder: { type: integer, example: 1 }
+
+    Faq:
+      type: object
+      required: [id, catalogId, question, answer]
+      properties:
+        id: { type: string, example: "faq_como_canjeo" }
+        catalogId: { type: string, example: "cat_el-tornillo_main" }
+        question: { type: string, example: "¿Cómo canjeo mis puntos?" }
+        answer: { type: string, example: "Ingresa al catálogo, elige tu producto y confirma el canje." }
+        sortOrder: { type: integer, example: 1 }
+
+    FaqPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Faq'
+        page: { type: integer, example: 0 }
+        size: { type: integer, example: 50 }
+        totalItems: { type: integer, example: 12 }
+        totalPages: { type: integer, example: 1 }
+
+    TermCreate:
+      type: object
+      required: [title, body]
+      properties:
+        title: { type: string, example: "Términos y condiciones del programa" }
+        body: { type: string, description: "Contenido HTML del documento.", example: "<p>El programa de puntos El Tornillo premia tus compras. Al registrarte aceptas estas condiciones.</p>" }
+
+    Term:
+      type: object
+      required: [id, catalogId, title, version, status, createdAt]
+      properties:
+        id: { type: string, example: "trm_v3" }
+        catalogId: { type: string, example: "cat_el-tornillo_main" }
+        title: { type: string, example: "Términos y condiciones del programa" }
+        body: { type: string, example: "<p>El programa de puntos El Tornillo premia tus compras. Al registrarte aceptas estas condiciones.</p>" }
+        version: { type: integer, description: "Correlativo inmutable por programa.", example: 3 }
+        status: { type: string, enum: [PUBLISHED, SUPERSEDED] }
+        createdAt: { type: string, format: date-time, example: "2026-08-01T12:00:00Z" }
+
+    TermPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Term'
+        page: { type: integer, example: 0 }
+        size: { type: integer, example: 20 }
+        totalItems: { type: integer, example: 3 }
+        totalPages: { type: integer, example: 1 }
+
+    MailTemplateType:
+      type: string
+      description: Los 12 tipos de mailing de la plataforma (ver tabla en listMailTemplates).
+      enum:
+        - WELCOME
+        - OTP_CODE
+        - PASSWORD_RESET
+        - POINTS_ACCRUED
+        - POINTS_REDEEMED
+        - REDEMPTION_REVERSED
+        - POINTS_EXPIRING
+        - POINTS_EXPIRED
+        - ACCOUNT_STATEMENT
+        - BIRTHDAY
+        - FESTIVITY
+        - REFERRAL_INVITE
+
+    TemplateParam:
+      type: object
+      description: Parámetro disponible para el diseño de la plantilla.
+      required: [name, description, required]
+      properties:
+        name: { type: string, example: "points.amount" }
+        description: { type: string, example: "Cantidad de puntos acreditados en el movimiento" }
+        required:
+          type: boolean
+          description: Si la plantilla DEBE incluir el placeholder.
+          example: true
+        example: { type: string, example: "1000" }
+
+    MailTemplateSummary:
+      type: object
+      required: [type, subject, source]
+      properties:
+        type:
+          $ref: '#/components/schemas/MailTemplateType'
+        subject: { type: string, example: "¡Tu canje está confirmado, {{participant.firstName}}!" }
+        source:
+          type: string
+          description: DEFAULT = plantilla estándar con branding del programa; CUSTOM = HTML propio subido.
+          enum: [DEFAULT, CUSTOM]
+        updatedAt: { type: string, format: date-time, example: "2026-08-10T16:20:00Z" }
+        requiredParams:
+          type: array
+          items: { type: string }
+          example: ["points.balance", "redemption.items"]
+
+    MailTemplate:
+      type: object
+      required: [type, subject, source, html, params]
+      properties:
+        type:
+          $ref: '#/components/schemas/MailTemplateType'
+        subject: { type: string, example: "¡Tu canje está confirmado, {{participant.firstName}}!" }
+        source:
+          type: string
+          enum: [DEFAULT, CUSTOM]
+        html:
+          type: string
+          description: HTML vigente de la plantilla, con sus placeholders.
+          example: "<html>… {{redemption.items}} … {{points.balance}} …</html>"
+        params:
+          type: array
+          description: Parámetros disponibles del tipo (específicos + comunes), para el equipo de diseño.
+          items:
+            $ref: '#/components/schemas/TemplateParam'
+        updatedAt: { type: string, format: date-time, example: "2026-08-10T16:20:00Z" }
+        updatedBy: { type: string, example: "usr_admin_042" }
+
+    MailTemplateUpdate:
+      type: object
+      required: [subject]
+      properties:
+        subject:
+          type: string
+          description: Asunto del correo (admite placeholders).
+          example: "¡Tu canje está confirmado, {{participant.firstName}}!"
+        html:
+          type: string
+          description: >
+            HTML de la pieza (diseñado externamente). Se valida sintaxis de
+            placeholders, parámetros del tipo y sanitización. Omitir con
+            source=DEFAULT para volver a la plantilla estándar.
+          example: "<html>… {{redemption.items}} … {{points.balance}} …</html>"
+        source:
+          type: string
+          description: Enviar DEFAULT (sin html) para restaurar la plantilla estándar.
+          enum: [DEFAULT, CUSTOM]
+          default: CUSTOM
+

@@ -1,0 +1,3859 @@
+openapi: 3.0.3
+
+info:
+  title: Core de Participantes
+  version: 0.1.0
+  description: |
+    API interna del Core de Participantes — dueño único del
+    **perfil de negocio** del participante y de las **membresías** participante↔Empresa
+    (relación N:M). El REGISTRO de Empresas vive en el **Core de Programa**
+    (ADR-005): este servicio referencia sus ids (`emp_…`), nunca las crea.
+
+    **División con Keycloak (crítica de entender):**
+    - **Keycloak** es dueño de la identidad: credenciales, login, tokens, sesión.
+    - **Este servicio** es dueño del perfil de negocio: datos personales,
+      segmentación (concesionario, distribuidor, tipo/subtipo), pertenencia
+      a programas y empresas.
+    - El vínculo es el campo `identityId` (el `sub` del token de Keycloak).
+
+    **Modelo de identidad y llaves (decisión de arquitectura confirmada):**
+    - **Identidad ÚNICA por persona** en Keycloak: username =
+      `{documentType}|{documentNumber}`. Una persona = una credencial, sin
+      importar en cuántos programas participe.
+    - **Perfil POR PROGRAMA** en este servicio: llave única de negocio =
+      `(documentType, documentNumber, programId)`. La misma persona puede tener
+      N perfiles (uno por programa), todos vinculados al mismo `identityId`.
+    - El tipo de documento SIEMPRE forma parte de la llave — el número solo no
+      basta (un DNI y un RUC pueden coincidir en dígitos).
+
+    **Registro de un participante (flujo orquestado aquí):**
+    `POST /participants` crea el perfil de negocio en el programa del `UIRequest` y:
+    - si la persona NO existe en Keycloak (primer programa), provisiona su
+      identidad (vía Admin API);
+    - si YA existe (registrada en otro programa), reutiliza el `identityId`
+      existente y solo crea el perfil nuevo — la persona conserva su credencial.
+
+    Si la creación en Keycloak falla, no queda perfil huérfano (compensación interna).
+
+    **Efecto hacia Core de Puntos:** al confirmar el registro se publica
+    `participant.registered.v1` en Kafka — el Core de Puntos crea la cuenta de
+    puntos automáticamente al consumirlo. Este servicio es el ÚNICO lugar donde
+    se registra un participante: ni el Core de Puntos ni las webs
+    (personalizada o SaaS) almacenan perfiles propios.
+
+    <details><summary>Nota de migración (monolito wilson-ec)</summary>
+    Reemplaza los SP <code>SP_PARTICIPANTE_*</code> (web, self-service) y
+    <code>SP_PARTICIPANTES_*</code> (admin, gestión) — hoy dos familias de SP
+    separadas sobre los mismos datos — y el <code>RegistroController</code> + BCrypt.
+    Las dimensiones de segmentación (concesionario, distribuidor, tipo/subtipo)
+    son herencia del monolito wilson-ec. El patrón de username
+    <code>{documentType}|{documentNumber}</code> es el mismo que el monolito
+    usaba en <code>sp_login_participante</code>.
+    El modelo N:M de Empresas es NUEVO (en el monolito solo hay FKs planas a
+    concesionario/distribuidor). Las notas de migración por operación van en
+    desplegables como este.
+    </details>
+
+    **Exposición de red:** API INTERNA (VPC privada, mTLS) — solo alcanzable
+    a través del API Gateway, que resuelve y firma el `UIRequest`.
+
+    **Contract-First:** este documento es la especificación que la implementación
+    Quarkus debe satisfacer. El contrato manda.
+
+  contact:
+    name: Equipo Plataforma — Promotick
+  license:
+    name: Propietario — uso interno Promotick
+    url: https://www.promotick.com
+  x-audience: internal
+  x-lifecycle: draft
+
+servers:
+  - url: http://participantes-membresias.internal/api/v1
+    description: Red privada (solo alcanzable desde el API Gateway vía mTLS)
+
+tags:
+  - name: participants
+    description: Perfil de negocio del participante — registro, consulta y gestión
+  - name: memberships
+    description: Pertenencia de participantes a empresas y programas
+  - name: profile-schemas
+    description: >
+      Esquema de perfil dinámico por catálogo (tier) — definición de campos,
+      carga de opciones y plantilla de importación derivada (ADR-019). De una
+      sola definición se derivan tres superficies: el formulario web
+      (registro/primer ingreso/Mi perfil), la validación backend y la
+      plantilla Excel de carga masiva.
+  - name: profile-files
+    description: >
+      Archivos adjuntos de los campos FILE del perfil (ADR-019) — la subida
+      emite el `fileId` que luego viaja en `customFields`, y hace cumplir
+      `allowedExtensions`/`maxSizeMb` del campo en el momento del upload.
+  - name: geo
+    description: >
+      Maestro geográfico de PLATAFORMA: el catálogo jerárquico de ubigeos
+      (departamento → provincia → distrito) con el código INEI como id
+      natural. Es un dato semilla (seed) compartido por todos los tenants —
+      NINGÚN administrador lo edita: solo se consulta para armar los
+      dropdowns de dirección.
+  - name: referrals
+    description: >
+      Referidos — el participante recomienda a un conocido desde la Web de
+      Puntos (módulo `referrals` de ModuleFlags) o el administrador lo
+      registra; el backoffice gestiona el ciclo de contacto y conversión.
+  - name: segments
+    description: >
+      Segmentos de participantes para targeting (banners, popups) — definidos
+      por CRITERIOS sobre los campos dinámicos del esquema de perfil
+      (ADR-019), nunca sobre el objeto legacy `Segmentation`. La membresía se
+      computa dinámicamente al evaluar: no existe carga de miembros por Excel.
+  - name: term-acceptances
+    description: >
+      Evidencia legal de aceptación de Términos y Condiciones — quién aceptó
+      qué versión y cuándo. La setting `redemption.termsRequired` exige el TyC
+      vigente antes de canjear; este registro es la prueba auditable de esa
+      aceptación (capacidad nueva de plataforma: el monolito no la registraba).
+
+security:
+  - internalAuth: []
+
+paths:
+  /participants:
+    post:
+      operationId: registerParticipant
+      tags: [participants]
+      summary: Registrar un participante nuevo
+      description: |
+        Crea el perfil de negocio del participante en el programa del `UIRequest`
+        y provisiona su identidad en Keycloak (usuario + credencial inicial o
+        invitación por email, según `credentialMode`).
+
+        La contraseña no pasa por este servicio: o la define el participante
+        vía flujo de invitación (`INVITE`), o se entrega una temporal
+        (`TEMPORARY_PASSWORD`) que debe cambiarse al primer login.
+
+        En `customFields` aplica `editableBy` según quién registra: el
+        **auto-registro desde la web** solo acepta campos `PARTICIPANT` o
+        `BOTH` (enviar un campo solo-admin responde `422`, igual que en
+        `updateMyProfile`); el **registro administrativo** (Admin/SaaS) acepta
+        cualquier `editableBy`. Los requeridos solo-admin pueden quedar
+        pendientes: el participante nace con `profileComplete=false` sin
+        quedar bloqueado (ver `profileComplete`).
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza el flujo de registro legacy: <code>RegistroController</code> +
+        hashing BCrypt en Java + persistencia vía SP.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://participantes-membresias.internal/api/v1/participants" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 7f9c2e10-4b3a-4f6d-9e21-abc123def456" \
+              -H "Content-Type: application/json" \
+              -d '{"documentType":"DNI","documentNumber":"45671234","firstName":"María","lastName":"Andrade","email":"maria.andrade@example.com","credentialMode":"INVITE"}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ParticipantRegistration'
+            examples:
+              registroWeb:
+                summary: Auto-registro desde la Web de Puntos
+                value:
+                  documentType: DNI
+                  documentNumber: "45671234"
+                  firstName: "María"
+                  lastName: "Andrade"
+                  email: "maria.andrade@example.com"
+                  phone: "+51987654321"
+                  credentialMode: INVITE
+                  customFields:
+                    cargo: "vendedor"
+                    ruc_empleador: "20512345678"
+                    marcas_que_vende: ["bosch", "makita"]
+                    talla_polo: "M"
+                    acepta_comunicaciones: true
+      responses:
+        '201':
+          description: Participante creado (perfil + identidad Keycloak).
+          headers:
+            Location:
+              description: URL del participante creado.
+              schema:
+                type: string
+                example: /api/v1/participants/prt_8f2c1a
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Participant'
+        '200':
+          description: Repetición idempotente (misma `Idempotency-Key`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Participant'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: >
+            Ya existe un participante con ese documento o email en el programa
+            (`participant-already-exists`), o `Idempotency-Key` reutilizada con
+            cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: >
+            Datos que violan reglas de negocio (tipo de documento inválido para
+            el programa, segmentación inexistente) o `customFields` que violan
+            el esquema de perfil del catálogo — en ese caso `fields[]` detalla
+            cada campo con su `errorMessage` configurado.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ValidationProblem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+    get:
+      operationId: listParticipants
+      tags: [participants]
+      summary: Listar/buscar participantes del programa (uso administrativo)
+      description: |
+        Búsqueda paginada de participantes. Requiere scope administrativo.
+
+        **¿Por qué no se envía `programId` como parámetro?** El programa viaja
+        implícito en el header `X-UIRequest`, resuelto y firmado por el Gateway —
+        la búsqueda siempre queda acotada al programa del contexto autenticado.
+        Si `programId` fuera un parámetro libre, un llamador podría consultar
+        participantes de otro programa cambiando el id (tenant spoofing).
+        Este mismo principio aplica a todas las operaciones de esta API.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>SP_PARTICIPANTES_LISTAR/_CONTAR</code> (familia admin).
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://participantes-membresias.internal/api/v1/participants?query=andrade&status=ACTIVE&page=0&size=20" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: query
+          in: query
+          required: false
+          description: Texto libre sobre nombre, documento o email.
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ParticipantStatus'
+        - name: companyId
+          in: query
+          required: false
+          description: Filtra por pertenencia a una empresa.
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Format'
+      responses:
+        '200':
+          description: Página de participantes (json) o archivo de exportación (xlsx)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParticipantPage'
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /participants/me:
+    get:
+      operationId: getMyProfile
+      tags: [participants]
+      summary: Perfil del participante autenticado
+      description: >
+        Resuelve el participante a partir del `identityId` (claim `sub` del token)
+        y el programa del `UIRequest`. Es el endpoint de self-service que usan
+        Web de Puntos y Web SaaS de Puntos.
+        `me` es un literal reservado: no colisiona con `{participantId}` porque
+        los ids de participante siempre llevan el prefijo `prt_` (ver el pattern
+        del parámetro `participantId`).
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://participantes-membresias.internal/api/v1/participants/me" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Perfil del participante autenticado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Participant'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+    patch:
+      operationId: updateMyProfile
+      tags: [participants]
+      summary: Actualizar el perfil del participante autenticado (self-service)
+      description: |
+        Actualiza el perfil propio — datos fijos editables y `customFields` del
+        esquema de perfil del catálogo (tier) del participante (ADR-019). Es la
+        operación que la Web usa en DOS momentos con el MISMO esquema:
+
+        - **Primer ingreso**: mientras `profileComplete=false`, la web fuerza el
+          formulario — pero SOLO con los requeridos pendientes que el
+          participante puede completar (`editableBy` `PARTICIPANT` o `BOTH`).
+          Un requerido solo-admin sin valor (ej. `concesionario` sin asignar)
+          NO bloquea al participante: lo completa el administrador por su lado
+          (ver `profileComplete`).
+        - **"Mi perfil"**: edición posterior de los datos.
+
+        Solo acepta campos dinámicos con `editableBy` `PARTICIPANT` o `BOTH`;
+        enviar un campo solo-admin (ej. `concesionario`) responde `422` con el
+        detalle por campo. Cada valor se valida contra la definición del campo
+        y, si falla una regla de VALOR, el `message` devuelto ES el
+        `errorMessage` configurado (las violaciones estructurales, como un
+        campo solo-admin, llevan un mensaje del sistema).
+
+        **Campos y opciones archivados** (la web suele reenviar el objeto
+        completo):
+        - reenviar el MISMO valor ya almacenado nunca se rechaza, aunque el
+          campo o la opción `SELECT` hayan pasado a `ARCHIVED` después de
+          guardarse;
+        - CAMBIAR el valor de un campo `ARCHIVED`, o cambiar A una opción
+          `ARCHIVED`, responde `422` con un mensaje del sistema tipo
+          "Este campo ya no está disponible".
+
+        Los campos `FILE` reciben el `fileId` (`file_…`) que emite la subida
+        previa del archivo (ver `Participant.customFields`); aquí solo se
+        valida que el id exista y pertenezca al participante.
+
+        <details><summary>Nota de migración (monolito wilson-ec)</summary>
+        Reemplaza la familia self-service <code>SP_PARTICIPANTE_*</code> de
+        actualización de datos propios (perfil web), hoy separada de la familia
+        admin <code>SP_PARTICIPANTES_*</code>.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PATCH "http://participantes-membresias.internal/api/v1/participants/me" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"phone":"+51987654321","customFields":{"talla_polo":"M","marcas_que_vende":["bosch","makita"],"acepta_comunicaciones":true,"constancia_trabajo":"file_9f3k2m"}}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MyProfileUpdate'
+      responses:
+        '200':
+          description: Perfil actualizado (incluye `profileComplete` recalculado).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Participant'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: >
+            Uno o más campos violan el esquema de perfil, se envió un campo
+            con `editableBy: ADMIN`, o la dirección es inválida
+            (`address.ubigeoId` inexistente en el maestro de ubigeos o que no
+            es nivel `DISTRICT`). Cada entrada de `fields[]` lleva el
+            `errorMessage` configurado del campo.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ValidationProblem'
+              example:
+                type: "https://apis.promotick.com/problems/profile-validation"
+                title: "El perfil tiene campos inválidos"
+                status: 422
+                detail: "Uno o más campos no cumplen las reglas del esquema de perfil del catálogo."
+                instance: "/api/v1/participants/me"
+                correlationId: "c0rr-1234"
+                fields:
+                  - key: "ruc_empleador"
+                    message: "El RUC debe tener 11 dígitos y empezar con 10 o 20"
+                    rejectedValue: "123456"
+                  - key: "concesionario"
+                    message: "Este campo solo puede modificarlo el administrador del programa"
+                    rejectedValue: "autoland_san_miguel"
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /participants/{participantId}:
+    get:
+      operationId: getParticipant
+      tags: [participants]
+      summary: Detalle de un participante
+      description: Devuelve el perfil completo, validando pertenencia al tenant del `UIRequest`.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://participantes-membresias.internal/api/v1/participants/prt_8f2c1a" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/ParticipantId'
+      responses:
+        '200':
+          description: Perfil del participante
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Participant'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+    put:
+      operationId: updateParticipant
+      tags: [participants]
+      summary: Actualizar el perfil de un participante
+      description: |
+        Actualiza datos de perfil, segmentación y `customFields` (no
+        credenciales — eso es Keycloak). Al ser una operación administrativa
+        puede escribir cualquier campo dinámico, incluidos los de
+        `editableBy: ADMIN` (ej. `concesionario`); los valores se validan
+        contra el esquema de perfil del catálogo del participante.
+
+        Escribir una key cuyo campo está `ARCHIVED` responde `422` con un
+        mensaje del sistema tipo "Este campo ya no está disponible" —
+        reenviar el MISMO valor ya almacenado no se rechaza (misma regla que
+        `updateMyProfile`); la lectura de valores archivados nunca se oculta.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza los SP de actualización de perfil (<code>sp_participante_actualizar*</code>).
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PUT "http://participantes-membresias.internal/api/v1/participants/prt_8f2c1a" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"phone":"+51987654321","email":"maria.andrade@example.com","customFields":{"concesionario":"derco_surquillo","zona_ventas":"lima_sur"}}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/ParticipantId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ParticipantUpdate'
+      responses:
+        '200':
+          description: Perfil actualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Participant'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: >
+            Datos que violan reglas de negocio, `customFields` que violan el
+            esquema de perfil, o una dirección inválida (`address.ubigeoId`
+            inexistente en el maestro de ubigeos o que no es nivel
+            `DISTRICT`) — `fields[]` detalla cada campo con su `errorMessage`
+            configurado.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ValidationProblem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /participants/{participantId}/status:
+    patch:
+      operationId: changeParticipantStatus
+      tags: [participants]
+      summary: Habilitar, deshabilitar o bloquear un participante
+      description: |
+        Cambia el estado del participante con un vocabulario explícito.
+        El cambio se sincroniza con Keycloak (deshabilitar aquí también
+        deshabilita el login).
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza los "magic numbers" de <code>estadoParticipante</code>
+        (-2, 0, positivos) interpretados en <code>UserDetailsServiceImpl</code>.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PATCH "http://participantes-membresias.internal/api/v1/participants/prt_8f2c1a/status" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"status":"DISABLED","reason":"Baja solicitada por el concesionario"}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/ParticipantId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status, reason]
+              properties:
+                status:
+                  $ref: '#/components/schemas/ParticipantStatus'
+                reason:
+                  type: string
+                  description: Motivo del cambio (auditoría).
+                  example: "Baja solicitada por el concesionario"
+      responses:
+        '200':
+          description: Estado actualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Participant'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: >
+            Transición de estado no permitida (ej. asignar `PENDING_ACTIVATION`
+            a un participante ya activo).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /participants/{participantId}/companies:
+    get:
+      operationId: listParticipantCompanies
+      tags: [memberships]
+      summary: Empresas a las que pertenece el participante
+      description: >
+        Devuelve las membresías activas del participante. Es la relación que el
+        Core de Puntos consulta para aplicar reglas por empresa.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://participantes-membresias.internal/api/v1/participants/prt_8f2c1a/companies" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/ParticipantId'
+      responses:
+        '200':
+          description: Membresías (empresas) del participante
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Membership'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /participants/{participantId}/companies/{companyId}:
+    put:
+      operationId: addParticipantToCompany
+      tags: [memberships]
+      summary: Asociar el participante a una empresa
+      description: >
+        Crea la membresía N:M participante↔empresa (idempotente por diseño:
+        repetir la operación sobre una membresía existente devuelve 200 sin duplicarla).
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PUT "http://participantes-membresias.internal/api/v1/participants/prt_8f2c1a/companies/emp_andina" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/ParticipantId'
+        - $ref: '#/components/parameters/CompanyId'
+      responses:
+        '201':
+          description: Membresía creada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Membership'
+        '200':
+          description: La membresía ya existía (operación idempotente)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Membership'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+    delete:
+      operationId: removeParticipantFromCompany
+      tags: [memberships]
+      summary: Quitar al participante de una empresa
+      description: Elimina la membresía. La historia de la membresía se conserva para auditoría.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X DELETE "http://participantes-membresias.internal/api/v1/participants/prt_8f2c1a/companies/emp_andina" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/ParticipantId'
+        - $ref: '#/components/parameters/CompanyId'
+      responses:
+        '204':
+          description: Membresía eliminada
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /participants/{participantId}/approval:
+    post:
+      operationId: approveParticipant
+      tags: [participants]
+      summary: Aprobar un registro pendiente
+      description: |
+        Aprueba a un participante en estado `PENDING_ACTIVATION` — lo activa y
+        dispara la notificación de bienvenida (evento `participant.registered.v1`
+        si no se había emitido). Idempotente: aprobar a uno ya activo devuelve 200.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza el flujo de aprobación de <code>SP_PARTICIPANTES_APROBAR</code>.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://participantes-membresias.internal/api/v1/participants/prt_8f2c1a/approval" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 7f9c2e10-4b3a-4f6d-9e21-abc123def456"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ParticipantId'
+      responses:
+        '200':
+          description: Participante aprobado (o ya estaba activo).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Participant'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: "`Idempotency-Key` reutilizada con un request diferente."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: El participante no es aprobable (ej. BLOCKED).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /participants/{participantId}/redemption-status:
+    patch:
+      operationId: changeRedemptionStatus
+      tags: [participants]
+      summary: Habilitar o bloquear el canje de un participante
+      description: >
+        Bloquea o habilita SOLO la capacidad de canjear, sin tocar el login ni
+        el estado general del participante — el bloqueo fino que el backoffice
+        usa ante disputas o investigaciones.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PATCH "http://participantes-membresias.internal/api/v1/participants/prt_8f2c1a/redemption-status" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"enabled":false,"reason":"Disputa de canje en investigación"}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/ParticipantId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled, reason]
+              properties:
+                enabled: { type: boolean }
+                reason: { type: string, description: "Motivo del cambio (auditoría).", example: "Disputa de canje en investigación" }
+      responses:
+        '200':
+          description: Estado de canje actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Participant'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /participant-batches:
+    post:
+      operationId: createParticipantBatch
+      tags: [participants]
+      summary: Carga masiva de participantes (batch)
+      description: |
+        Alta masiva **subiendo el archivo Excel tal cual** (`multipart/form-data`):
+        este servicio interpreta, valida y procesa el archivo de forma asíncrona
+        (`202` + `batchId`), provisionando las identidades en Keycloak fila a fila.
+
+        **Columnas esperadas**: los campos núcleo (`documentType`,
+        `documentNumber`, `firstName`, `lastName`, `email`, y opcionalmente
+        `phone` y `birthDate`) + una columna por cada campo dinámico ACTIVE
+        del esquema de perfil del catálogo destino (ADR-019). El **matching de
+        columnas es SIEMPRE por `key` técnico** (nunca por `label`), ignorando
+        el sufijo `*` con que la plantilla marca los requeridos. Descarga el
+        archivo con las columnas correctas usando `downloadImportTemplate`
+        (`GET /profile-schemas/{catalogId}/import-template`) — la plantilla
+        genera exactamente estas columnas.
+
+        **Validación por fila contra el esquema**: cada fila se valida contra
+        el esquema de perfil del catálogo destino (`catalogId` del formulario;
+        si se omite, el `defaultCatalogId` del programa — coherente con el
+        registro individual):
+        - campos requeridos ACTIVE presentes y con valor — EXCEPTO los de tipo
+          `FILE` (un Excel no transporta archivos): un `FILE` requerido NO se
+          exige en la carga masiva y el participante importado queda con
+          `profileComplete=false` hasta adjuntar el archivo vía
+          `updateMyProfile`;
+        - tipo y reglas de `validation` de cada campo (pattern, min/max, etc.);
+        - `SELECT`/`MULTI_SELECT`: el valor debe ser una opción ACTIVE
+          (`MULTI_SELECT`: valores separados por `|` en la celda);
+        - una **columna desconocida** (que no es núcleo ni `key` ACTIVE del
+          esquema — incluye las keys `ARCHIVED`) hace que la fila se rechace
+          con un mensaje claro (ej. "Este campo ya no está disponible").
+
+        Cada fila rechazada aparece en `errors[]` del estado del lote con su
+        número de fila y, por campo inválido, la `key` y el `errorMessage`
+        configurado en el esquema (`problem.fields[]`).
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>CargaParticipanteController</code> + <code>sp_participante_carga</code>.
+        La plantilla deja de ser un archivo estático: se genera desde el
+        esquema dinámico del catálogo.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://participantes-membresias.internal/api/v1/participant-batches" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 7f9c2e10-4b3a-4f6d-9e21-abc123def456" \
+              -F "catalogId=cat_el-tornillo_main" \
+              -F "file=@participantes_agosto.xlsx"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ParticipantBatchUpload'
+      responses:
+        '202':
+          description: Lote aceptado; el procesamiento es asíncrono.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchAccepted'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Misma `Idempotency-Key` con cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          description: El archivo excede el máximo permitido (~10.000 filas / 10 MB).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /participant-batches/{batchId}:
+    get:
+      operationId: getParticipantBatchStatus
+      tags: [participants]
+      summary: Estado de una carga masiva de participantes
+      description: >
+        Avance del procesamiento asíncrono del lote — filas procesadas,
+        exitosas, fallidas y el detalle de errores por fila.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://participantes-membresias.internal/api/v1/participant-batches/bat_01j7c4" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: batchId
+          in: path
+          required: true
+          schema: { type: string, example: "bat_01j7c4" }
+      responses:
+        '200':
+          description: Estado y resultados del lote
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchStatus'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /participant-status-batches:
+    post:
+      operationId: createParticipantStatusBatch
+      tags: [participants]
+      summary: Cambio masivo de estado de participantes (batch)
+      description: |
+        Cambio de estado/activación masivos vía archivo (`multipart/form-data`),
+        procesado de forma asíncrona. Columnas esperadas: `documentType`,
+        `documentNumber`, `status` (ACTIVE|DISABLED|BLOCKED), `reason`.
+        Cada cambio se sincroniza con Keycloak.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://participantes-membresias.internal/api/v1/participant-status-batches" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 9a1b3c50-1d2e-4f6a-8b21-def456abc123" \
+              -F "file=@bajas_agosto.xlsx"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BulkFileUpload'
+      responses:
+        '202':
+          description: Lote aceptado; el procesamiento es asíncrono.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchAccepted'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Misma `Idempotency-Key` con cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          description: El archivo excede el máximo permitido (~10.000 filas / 10 MB).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /participant-status-batches/{batchId}:
+    get:
+      operationId: getParticipantStatusBatchStatus
+      tags: [participants]
+      summary: Estado de un cambio masivo de estado
+      description: >
+        Avance del procesamiento asíncrono del lote de cambios de estado —
+        filas procesadas, exitosas, fallidas y errores por fila.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://participantes-membresias.internal/api/v1/participant-status-batches/bat_01j7d8" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: batchId
+          in: path
+          required: true
+          schema: { type: string, example: "bat_01j7d8" }
+      responses:
+        '200':
+          description: Estado y resultados del lote
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchStatus'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+
+  /participants/{participantId}/catalog:
+    patch:
+      operationId: changeParticipantCatalog
+      tags: [participants]
+      summary: Cambiar al participante de catálogo (tier)
+      description: >
+        Mueve al participante a otro catálogo (tier) del mismo programa —
+        upgrade/downgrade de experiencia (ADR-018). Desde su siguiente request,
+        el `UIRequest` llevará el nuevo `catalogId` y la web le mostrará el
+        branding, módulos y surtido del nuevo tier. No afecta su saldo de
+        puntos (la cuenta es por programa, no por tier).
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PATCH "http://participantes-membresias.internal/api/v1/participants/prt_8f2c1a/catalog" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"catalogId":"cat_el-tornillo_premium","reason":"Upgrade a tier premium por meta anual cumplida"}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/ParticipantId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [catalogId, reason]
+              properties:
+                catalogId:
+                  type: string
+                  example: "cat_el-tornillo_premium"
+                reason:
+                  type: string
+                  description: Motivo del cambio de tier (auditoría).
+                  example: "Upgrade a tier premium por meta anual cumplida"
+      responses:
+        '200':
+          description: Tier actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Participant'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: El catálogo no pertenece al programa del participante.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /profile-schemas/{catalogId}:
+    get:
+      operationId: getProfileSchema
+      tags: [profile-schemas]
+      summary: Esquema de perfil dinámico del catálogo (tier)
+      description: |
+        Devuelve el esquema de perfil completo del catálogo, con los campos
+        dinámicos ordenados por `order`. La Web lo consume para renderizar el
+        formulario (registro, primer ingreso y "Mi perfil"); el Admin, para
+        editarlo.
+
+        Los **campos núcleo inmutables** (`documentType`, `documentNumber`,
+        `firstName`, `lastName`, `email`) NO aparecen aquí: siempre existen,
+        siempre son requeridos y nadie puede quitarlos — el esquema define solo
+        lo dinámico. La segmentación operativa (ej. `concesionario`,
+        `zona_ventas`) se modela como campos `SELECT` de este esquema; la
+        relación con Empresas (ADR-005) es estructural y NO es un campo dinámico.
+
+        <details><summary>Nota de migración (monolito wilson-ec)</summary>
+        Reemplaza el formulario de registro fijo del monolito (campos
+        hardcodeados en las vistas + combos de concesionario/distribuidor
+        cargados por SP): cada tier define ahora su propio formulario sin
+        tocar código.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://participantes-membresias.internal/api/v1/profile-schemas/cat_el-tornillo_main" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+      responses:
+        '200':
+          description: Esquema de perfil del catálogo, ordenado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileSchema'
+              example:
+                catalogId: "cat_el-tornillo_main"
+                updatedAt: "2026-08-15T09:30:00Z"
+                fields:
+                  - key: "concesionario"
+                    label: "Concesionario"
+                    type: SELECT
+                    required: true
+                    editableBy: ADMIN
+                    order: 1
+                    status: ACTIVE
+                    errorMessage: "Selecciona el concesionario al que perteneces"
+                    options:
+                      - { value: "autoland_san_miguel", label: "Autoland San Miguel", status: ACTIVE }
+                      - { value: "derco_surquillo", label: "Derco Center Surquillo", status: ACTIVE }
+                      - { value: "pandero_la_molina", label: "Pandero La Molina", status: ACTIVE }
+                  - key: "zona_ventas"
+                    label: "Zona de ventas"
+                    type: SELECT
+                    required: true
+                    editableBy: ADMIN
+                    order: 2
+                    status: ACTIVE
+                    errorMessage: "Selecciona tu zona de ventas"
+                    options:
+                      - { value: "lima_norte", label: "Lima Norte", status: ACTIVE }
+                      - { value: "lima_sur", label: "Lima Sur", status: ACTIVE }
+                      - { value: "lima_este", label: "Lima Este", status: ACTIVE }
+                      - { value: "provincias", label: "Provincias", status: ACTIVE }
+                  - key: "cargo"
+                    label: "Cargo"
+                    type: SELECT
+                    required: true
+                    editableBy: BOTH
+                    order: 3
+                    status: ACTIVE
+                    errorMessage: "Selecciona tu cargo actual"
+                    options:
+                      - { value: "vendedor", label: "Vendedor", status: ACTIVE }
+                      - { value: "supervisor", label: "Supervisor", status: ACTIVE }
+                      - { value: "jefe_de_tienda", label: "Jefe de Tienda", status: ACTIVE }
+                  - key: "ruc_empleador"
+                    label: "RUC del empleador"
+                    type: TEXT
+                    required: true
+                    editableBy: BOTH
+                    order: 4
+                    status: ACTIVE
+                    validation:
+                      pattern: '^(10|20)\d{9}$'
+                    errorMessage: "El RUC debe tener 11 dígitos y empezar con 10 o 20"
+                  - key: "celular_corporativo"
+                    label: "Celular corporativo"
+                    type: PHONE
+                    required: false
+                    editableBy: PARTICIPANT
+                    order: 5
+                    status: ACTIVE
+                    errorMessage: "Ingresa un celular válido de 9 dígitos"
+                  - key: "marcas_que_vende"
+                    label: "Marcas que vende"
+                    type: MULTI_SELECT
+                    required: true
+                    editableBy: PARTICIPANT
+                    order: 6
+                    status: ACTIVE
+                    validation:
+                      maxSelections: 3
+                    errorMessage: "Elige entre 1 y 3 marcas"
+                    options:
+                      - { value: "bosch", label: "Bosch", status: ACTIVE }
+                      - { value: "makita", label: "Makita", status: ACTIVE }
+                      - { value: "stanley", label: "Stanley", status: ACTIVE }
+                      - { value: "dewalt", label: "DeWalt", status: ACTIVE }
+                  - key: "talla_polo"
+                    label: "Talla de polo"
+                    type: SELECT
+                    required: true
+                    editableBy: PARTICIPANT
+                    order: 7
+                    status: ACTIVE
+                    errorMessage: "Selecciona tu talla para el kit de bienvenida"
+                    options:
+                      - { value: "S", label: "S", status: ACTIVE }
+                      - { value: "M", label: "M", status: ACTIVE }
+                      - { value: "L", label: "L", status: ACTIVE }
+                      - { value: "XL", label: "XL", status: ACTIVE }
+                  - key: "constancia_trabajo"
+                    label: "Constancia de trabajo"
+                    type: FILE
+                    required: true
+                    editableBy: PARTICIPANT
+                    order: 8
+                    status: ACTIVE
+                    validation:
+                      allowedExtensions: ["pdf", "jpg", "png"]
+                      maxSizeMb: 5
+                    errorMessage: "Adjunta tu constancia en PDF o imagen (máx. 5 MB)"
+                  - key: "acepta_comunicaciones"
+                    label: "¿Aceptas recibir comunicaciones del programa?"
+                    type: BOOLEAN
+                    required: true
+                    editableBy: PARTICIPANT
+                    order: 9
+                    status: ACTIVE
+                    errorMessage: "Debes indicar si aceptas recibir comunicaciones del programa"
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+    put:
+      operationId: updateProfileSchema
+      tags: [profile-schemas]
+      summary: Reemplazar el esquema de perfil del catálogo (tier)
+      description: |
+        Reemplaza la **definición completa** del esquema. Las opciones que
+        vienen inline en cada campo `SELECT`/`MULTI_SELECT` son la carga
+        "a mano"; para volúmenes grandes usa `createOptionBatch`.
+
+        Reglas que se validan (falla ⇒ `422` con detalle por campo):
+        - `key` únicos dentro del esquema;
+        - los `key` del núcleo están **prohibidos** (`documentType`,
+          `documentNumber`, `firstName`, `lastName`, `email`);
+        - `validation` coherente con el `type` del campo (ej. `maxSelections`
+          solo en `MULTI_SELECT`, `allowedExtensions` solo en `FILE`);
+        - todo `SELECT`/`MULTI_SELECT` ACTIVE y requerido debe tener al menos
+          una opción ACTIVE;
+        - un `key` existente NO puede cambiar de `type`;
+        - cada `value` de opción cumple el formato slug de `FieldOption.value`
+          (sin `|` ni espacios).
+
+        Un campo NUNCA se borra: un `key` existente que no aparezca en el nuevo
+        cuerpo se archiva (`status: ARCHIVED`) y los valores históricos de los
+        participantes se conservan — solo se re-validan al escribir, no al leer.
+
+        **Opciones inline vs opciones cargadas por batch** (`createOptionBatch`):
+        - si un campo existente viene **sin** `options` (o con `options`
+          ausente), sus opciones vigentes se conservan intactas — incluidas
+          las miles cargadas por Excel: no hace falta reenviarlas para editar
+          otros atributos del esquema;
+        - si el campo **trae** la lista `options`, aplica semántica REPLACE:
+          las opciones ausentes se archivan (`status: ARCHIVED`) — nunca se
+          borran.
+
+        <details><summary>Nota de migración (monolito wilson-ec)</summary>
+        En el monolito, agregar un campo al registro implicaba tocar JSP,
+        controller y SP. Con el esquema dinámico, el backoffice lo define por
+        tier sin despliegue.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PUT "http://participantes-membresias.internal/api/v1/profile-schemas/cat_el-tornillo_main" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"fields":[{"key":"zona_ventas","label":"Zona de ventas","type":"SELECT","required":true,"editableBy":"ADMIN","order":1,"status":"ACTIVE","errorMessage":"Selecciona tu zona de ventas","options":[{"value":"lima_norte","label":"Lima Norte","status":"ACTIVE"},{"value":"lima_sur","label":"Lima Sur","status":"ACTIVE"},{"value":"lima_este","label":"Lima Este","status":"ACTIVE"},{"value":"provincias","label":"Provincias","status":"ACTIVE"}]},{"key":"talla_polo","label":"Talla de polo","type":"SELECT","required":true,"editableBy":"PARTICIPANT","order":2,"status":"ACTIVE","errorMessage":"Selecciona tu talla para el kit de bienvenida","options":[{"value":"S","label":"S","status":"ACTIVE"},{"value":"M","label":"M","status":"ACTIVE"},{"value":"L","label":"L","status":"ACTIVE"},{"value":"XL","label":"XL","status":"ACTIVE"}]}]}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileSchemaUpdate'
+      responses:
+        '200':
+          description: Esquema reemplazado (incluye los campos archivados por omisión).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileSchema'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: >
+            La definición viola las reglas del esquema (key duplicado, key de
+            núcleo, `validation` incoherente con el tipo, `SELECT` requerido
+            sin opciones ACTIVE, cambio de `type` de un key existente).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ValidationProblem'
+              example:
+                type: "https://apis.promotick.com/problems/profile-schema-invalid"
+                title: "El esquema de perfil es inválido"
+                status: 422
+                detail: "Uno o más campos de la definición violan las reglas del esquema."
+                instance: "/api/v1/profile-schemas/cat_el-tornillo_main"
+                correlationId: "c0rr-1234"
+                fields:
+                  - key: "email"
+                    message: "El key 'email' pertenece al núcleo inmutable y no puede definirse como campo dinámico"
+                    rejectedValue: "email"
+                  - key: "marcas_que_vende"
+                    message: "Un key existente no puede cambiar de tipo (MULTI_SELECT → SELECT)"
+                    rejectedValue: "SELECT"
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /profile-schemas/{catalogId}/fields/{fieldKey}/option-batches:
+    post:
+      operationId: createOptionBatch
+      tags: [profile-schemas]
+      summary: Carga masiva de opciones de un campo SELECT (batch)
+      description: |
+        Carga las opciones de un campo `SELECT`/`MULTI_SELECT` **subiendo el
+        archivo Excel tal cual** (`multipart/form-data`, columnas `value` y
+        `label`), procesado de forma asíncrona (`202` + `batchId`, misma
+        convención que los demás batches). Pensada para campos con cientos de
+        opciones (ej. `concesionario` con la red completa de concesionarios).
+
+        El campo `mode` controla el efecto:
+        - `APPEND`: agrega opciones nuevas y actualiza el `label` de las existentes;
+        - `REPLACE`: además **archiva** (`status: ARCHIVED`) las opciones que no
+          vienen en el archivo — nunca se borran: los participantes que las
+          tienen asignadas no quedan inválidos (solo se re-valida al escribir).
+
+        En AMBOS modos, todo `value` presente en el archivo queda `ACTIVE`:
+        una opción hoy archivada cuyo `value` reaparece en el archivo se
+        **reactiva** (es el flujo natural de recargar la lista anual completa,
+        ej. la red de concesionarios).
+
+        **Aplicación atómica**: el lote se aplica completo o no se aplica.
+        Si el resultado dejaría a un campo requerido ACTIVE sin ninguna
+        opción ACTIVE (ej. un `REPLACE` cuyas filas fallan todas la
+        validación), el lote termina `FAILED` **sin aplicar ningún cambio** —
+        el mismo invariante que hace cumplir `updateProfileSchema`.
+
+        Cada `value` debe cumplir el formato slug de `FieldOption.value`
+        (letras, números, `_`, `-`; nunca `|` ni espacios): una fila con
+        `value` inválido o `label` vacío se rechaza con su número de fila.
+
+        Solo aplica a campos `SELECT`/`MULTI_SELECT` (`422` en otro caso).
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://participantes-membresias.internal/api/v1/profile-schemas/cat_el-tornillo_main/fields/concesionario/option-batches" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 3c8e1f20-9a4b-4d7c-8e12-fed654cba321" \
+              -F "mode=REPLACE" \
+              -F "file=@concesionarios_2026.xlsx"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CatalogId'
+        - $ref: '#/components/parameters/FieldKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OptionBatchUpload'
+      responses:
+        '202':
+          description: Lote de opciones aceptado; el procesamiento es asíncrono.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchAccepted'
+              example:
+                batchId: "bat_01j8a2"
+                fileName: "concesionarios_2026.xlsx"
+                statusUrl: "/api/v1/profile-schemas/cat_el-tornillo_main/fields/concesionario/option-batches/bat_01j8a2"
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Misma `Idempotency-Key` con cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          description: El archivo excede el máximo permitido (~10.000 filas / 10 MB).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: El campo `{fieldKey}` no es `SELECT` ni `MULTI_SELECT`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /profile-schemas/{catalogId}/fields/{fieldKey}/option-batches/{batchId}:
+    get:
+      operationId: getOptionBatch
+      tags: [profile-schemas]
+      summary: Estado de una carga masiva de opciones
+      description: >
+        Avance del procesamiento asíncrono del lote de opciones — filas
+        procesadas, exitosas, fallidas y el detalle de errores con número de
+        fila y mensaje (ej. `value` duplicado en el archivo, `value` con
+        formato inválido, celda `label` vacía).
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://participantes-membresias.internal/api/v1/profile-schemas/cat_el-tornillo_main/fields/concesionario/option-batches/bat_01j8a2" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+        - $ref: '#/components/parameters/FieldKey'
+        - name: batchId
+          in: path
+          required: true
+          schema: { type: string, example: "bat_01j8a2" }
+      responses:
+        '200':
+          description: Estado y resultados del lote de opciones
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchStatus'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /profile-schemas/{catalogId}/import-template:
+    get:
+      operationId: downloadImportTemplate
+      tags: [profile-schemas]
+      summary: Descargar la plantilla de carga masiva de participantes
+      description: |
+        Genera el XLSX de importación de participantes **derivado del esquema**
+        del catálogo:
+        - **el header técnico de cada columna ES el `key`** del campo (ej.
+          `ruc_empleador`), NUNCA el `label` — así `createParticipantBatch`
+          matchea las columnas de forma determinista;
+        - header = campos núcleo (siempre: `documentType`, `documentNumber`,
+          `firstName`, `lastName`, `email`, más las opcionales `phone` y
+          `birthDate`) + campos dinámicos ACTIVE en su `order` — exactamente
+          las columnas que `createParticipantBatch` acepta;
+        - los campos requeridos van marcados con `*` al final del header
+          (ej. `ruc_empleador*`) — es un sufijo VISUAL: el parser del batch lo
+          ignora al matchear la columna por `key`;
+        - una segunda fila descriptiva (no procesable, congelada) muestra el
+          `label` de cada campo como ayuda para el operador;
+        - las columnas `SELECT` llevan data-validation (dropdown) con las
+          opciones ACTIVE;
+        - `MULTI_SELECT`: valores separados por `|` en la celda;
+        - los campos `FILE` NO aparecen (un Excel no transporta archivos) —
+          por eso un `FILE` requerido tampoco se exige en la carga masiva: el
+          participante importado queda con `profileComplete=false` hasta
+          adjuntar el archivo vía `updateMyProfile`.
+
+        El archivo resultante se sube tal cual a `POST /participant-batches`.
+        La plantilla vive bajo `/profile-schemas/{catalogId}` porque se deriva
+        del esquema del catálogo (y así ningún literal compite con
+        `/participant-batches/{batchId}`).
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://participantes-membresias.internal/api/v1/profile-schemas/cat_el-tornillo_main/import-template" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -o plantilla_participantes.xlsx
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CatalogId'
+      responses:
+        '200':
+          description: Plantilla XLSX generada desde el esquema del catálogo.
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /profile-files:
+    post:
+      operationId: uploadProfileFile
+      tags: [profile-files]
+      summary: Subir un archivo adjunto de un campo FILE
+      description: |
+        Sube el archivo de un campo `FILE` del esquema de perfil y devuelve el
+        `fileId` que luego viaja en `customFields` (registro, `updateMyProfile`
+        o `updateParticipant`). **Es esta operación la que hace cumplir las
+        reglas del campo**: `allowedExtensions` y `maxSizeMb` se validan aquí,
+        en el momento del upload — al guardar el perfil solo se verifica que el
+        id exista y pertenezca al participante.
+
+        Reglas:
+        - `fieldKey` debe ser un campo `FILE` **ACTIVE** del esquema del
+          catálogo — cualquier otra cosa responde `422` con el detalle.
+        - Un archivo que viola extensión o tamaño responde `422` con el
+          `errorMessage` configurado del campo (ej. "Adjunta tu constancia en
+          PDF o imagen (máx. 5 MB)").
+        - El participante autenticado sube contra el esquema de **su** tier
+          (tomado del `X-UIRequest`); un admin que sube en nombre de un
+          participante indica el `catalogId` del tier destino.
+        - Un archivo que no queda referenciado en `customFields` es un
+          **huérfano**: se elimina automáticamente al vencer `expiresAt`
+          (24 horas) — subir y no guardar el perfil no deja basura.
+
+        <details><summary>Nota de migración (monolito wilson-ec)</summary>
+        El monolito no tiene adjuntos en el perfil del participante: los
+        documentos de sustento llegan por correo y se archivan a mano. Esta
+        operación es capacidad nueva derivada del tipo FILE (ADR-019).
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://participantes-membresias.internal/api/v1/profile-files" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 5b2d9e31-7c4f-4a8b-9d20-cba987fed321" \
+              -F "fieldKey=constancia_trabajo" \
+              -F "file=@constancia_trabajo_jvaldez.pdf"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [fieldKey, file]
+              properties:
+                fieldKey:
+                  type: string
+                  description: Campo FILE del esquema al que pertenece el archivo.
+                  example: "constancia_trabajo"
+                catalogId:
+                  type: string
+                  description: >
+                    Tier destino — solo cuando sube un admin en nombre de un
+                    participante; el participante autenticado no lo envía (se
+                    toma de su X-UIRequest).
+                  example: "cat_el-tornillo_main"
+                file:
+                  type: string
+                  format: binary
+                  description: El archivo (extensión y tamaño según la validation del campo).
+      responses:
+        '201':
+          description: Archivo recibido y validado; usa el `id` en `customFields`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileFile'
+              examples:
+                constanciaSubida:
+                  summary: Constancia de trabajo aceptada
+                  value:
+                    id: "file_9f3k2m"
+                    fieldKey: "constancia_trabajo"
+                    fileName: "constancia_trabajo_jvaldez.pdf"
+                    contentType: "application/pdf"
+                    sizeBytes: 482113
+                    expiresAt: "2026-08-19T15:30:00Z"
+                    createdAt: "2026-08-18T15:30:00Z"
+        '200':
+          description: Repetición idempotente (misma `Idempotency-Key`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileFile'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`Idempotency-Key` reutilizada con un archivo o campo diferente.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: >
+            El archivo viola la validation del campo (extensión o tamaño — el
+            mensaje ES el `errorMessage` configurado), o `fieldKey` no es un
+            campo FILE ACTIVE del esquema.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ValidationProblem'
+              examples:
+                archivoMuyPesado:
+                  summary: Excede el tamaño máximo del campo
+                  value:
+                    type: "https://apis.promotick.com/problems/invalid-profile-file"
+                    title: "Archivo no válido para el campo"
+                    status: 422
+                    detail: "El archivo no cumple las reglas del campo constancia_trabajo."
+                    instance: "/api/v1/profile-files"
+                    correlationId: "c0rr-1234"
+                    fields:
+                      - key: "constancia_trabajo"
+                        message: "Adjunta tu constancia en PDF o imagen (máx. 5 MB)"
+                        rejectedValue: "constancia_trabajo_jvaldez.pdf (8.2 MB)"
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /profile-files/{fileId}:
+    get:
+      operationId: downloadProfileFile
+      tags: [profile-files]
+      summary: Descargar un archivo adjunto del perfil
+      description: >
+        Devuelve el binario del archivo. El participante solo descarga sus
+        propios archivos (el Gateway fuerza la pertenencia por el token); un
+        admin descarga cualquier archivo de su tenant — es como el backoffice
+        revisa la constancia que el participante adjuntó.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://participantes-membresias.internal/api/v1/profile-files/file_9f3k2m" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -o constancia_trabajo_jvaldez.pdf
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/FileId'
+      responses:
+        '200':
+          description: >
+            El archivo, con su `Content-Type` original y
+            `Content-Disposition: attachment` con el nombre subido.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /geo/ubigeos:
+    get:
+      operationId: listUbigeos
+      tags: [geo]
+      summary: Catálogo jerárquico de ubigeos (departamento → provincia → distrito)
+      description: |
+        Devuelve una página del maestro de ubigeos. Sin `parentId` responde el
+        nivel raíz (los departamentos); con `parentId` responde los hijos
+        directos de ese nodo — así la web arma los tres dropdowns en cascada
+        del formulario de dirección (ej. `parentId=15` → provincias de Lima;
+        `parentId=1501` → distritos de Lima provincia).
+
+        Es un **maestro de PLATAFORMA**: se carga como dato semilla (seed) del
+        catálogo oficial INEI y NINGÚN administrador (Admin ni SaaS) lo edita —
+        por eso no existen operaciones de escritura. El `id` ES el código INEI
+        (id natural): `"15"` Lima departamento, `"1501"` Lima provincia,
+        `"150141"` Santiago de Surco.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://participantes-membresias.internal/api/v1/geo/ubigeos?parentId=1501&page=0&size=50" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: parentId
+          in: query
+          required: false
+          description: >
+            Código INEI del nodo padre — devuelve sus hijos directos. Si se
+            omite, responde el nivel raíz (departamentos).
+          schema:
+            type: string
+            example: "1501"
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de ubigeos del nivel consultado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UbigeoPage'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /address-batches:
+    post:
+      operationId: createAddressBatch
+      tags: [participants]
+      summary: Carga masiva de direcciones de entrega (batch)
+      description: |
+        Actualiza la dirección de entrega de muchos participantes **subiendo
+        el archivo Excel tal cual** (`multipart/form-data`), procesado de
+        forma asíncrona (`202` + `batchId` — misma convención que los demás
+        batches). Columnas esperadas: `documentType`, `documentNumber`,
+        `ubigeoId`, `street`, `reference`, `housingType` — `reference` y
+        `housingType` son opcionales por fila (igual que en el schema
+        `Address`); el resto es requerido. El matching de columnas es por
+        header exacto y una **columna desconocida** rechaza la fila con un
+        mensaje claro — misma regla que `createParticipantBatch`; la ausencia
+        de una columna requerida se reporta fila a fila en `errors[]` (el
+        lote no se descarta completo).
+
+        Validación por fila: el participante debe existir en el programa
+        (match por documento), el `ubigeoId` debe ser un DISTRITO del maestro
+        de ubigeos y `housingType` (si viene) debe ser uno de
+        `CASA|DEPARTAMENTO|OFICINA|OTRO`. Cada fila rechazada aparece en
+        `errors[]` del estado del lote con su número de fila y el detalle.
+
+        El path es top-level (`/address-batches`, mismo patrón que
+        `/participant-batches`) para no competir con la variable
+        `/participants/{participantId}`.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://participantes-membresias.internal/api/v1/address-batches" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 6d4a1c20-8e5b-4f7a-9c32-bca321fed654" \
+              -F "file=@direcciones_agosto.xlsx"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BulkFileUpload'
+      responses:
+        '202':
+          description: Lote aceptado; el procesamiento es asíncrono.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchAccepted'
+              example:
+                batchId: "bat_01j9b3"
+                fileName: "direcciones_agosto.xlsx"
+                statusUrl: "/api/v1/address-batches/bat_01j9b3"
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Misma `Idempotency-Key` con cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          description: El archivo excede el máximo permitido (~10.000 filas / 10 MB).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /address-batches/{batchId}:
+    get:
+      operationId: getAddressBatchStatus
+      tags: [participants]
+      summary: Estado de una carga masiva de direcciones
+      description: >
+        Avance del procesamiento asíncrono del lote de direcciones — filas
+        procesadas, exitosas, fallidas y el detalle de errores por fila
+        (participante inexistente, `ubigeoId` que no es distrito,
+        `housingType` fuera del vocabulario).
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://participantes-membresias.internal/api/v1/address-batches/bat_01j9b3" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: batchId
+          in: path
+          required: true
+          schema: { type: string, example: "bat_01j9b3" }
+      responses:
+        '200':
+          description: Estado y resultados del lote
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchStatus'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /referrals:
+    post:
+      operationId: createReferral
+      tags: [referrals]
+      summary: Registrar un referido
+      description: |
+        El participante recomienda a un conocido desde la Web de Puntos
+        (visible solo si el módulo `referrals` de ModuleFlags está activo en
+        su tier), o el administrador lo registra desde el backoffice.
+
+        Reglas:
+        - `name` es obligatorio, y debe llegar **al menos uno** de `email` o
+          `phone` (faltar ambos responde `422` con el detalle por campo);
+        - el `referrerId` NUNCA lo decide la web: el Gateway lo **fuerza** a
+          partir del token del participante autenticado (si la web lo envía,
+          se ignora); en el registro administrativo sí se indica explícito;
+        - un mismo referidor NO registra dos veces a la misma persona: si ya
+          tiene un referido con ese `email` o `phone` en el programa, responde
+          `409` (`referral-already-exists`). **REQUIERE VALIDACIÓN de
+          negocio**: si dos referidores DISTINTOS pueden registrar a la misma
+          persona — mientras se valida, se acepta y el backoffice descarta el
+          duplicado con `DISCARDED`.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://participantes-membresias.internal/api/v1/referrals" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 2e6f8a30-5c1d-4b9e-8f43-abc789def012" \
+              -H "Content-Type: application/json" \
+              -d '{"name":"Jorge Salcedo","email":"jorge.salcedo@example.com","phone":"+51998877665"}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReferralCreate'
+      responses:
+        '201':
+          description: >
+            Referido registrado (estado inicial `REGISTERED`). No hay GET
+            individual de referido: el recurso se relee con `listReferrals`
+            (por eso la respuesta no lleva header `Location`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Referral'
+        '200':
+          description: Repetición idempotente (misma `Idempotency-Key`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Referral'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: >
+            El mismo referidor ya registró un referido con ese `email` o
+            `phone` en el programa (`referral-already-exists`), o
+            `Idempotency-Key` reutilizada con un cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: >
+            No llegó ni `email` ni `phone`, o el formato de alguno es
+            inválido — `fields[]` detalla cada campo rechazado.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ValidationProblem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+    get:
+      operationId: listReferrals
+      tags: [referrals]
+      summary: Listar referidos del programa
+      description: |
+        Búsqueda paginada de referidos, con filtros por estado, período de
+        registro y referidor, y exportación a Excel (`format=xlsx`).
+
+        En la Web de Puntos el Gateway fuerza `referrerId` al participante
+        autenticado (cada uno ve SOLO sus referidos); el backoffice lista los
+        de todo el programa.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://participantes-membresias.internal/api/v1/referrals?status=REGISTERED&from=2026-08-01&to=2026-08-31&page=0&size=20" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ReferralStatus'
+        - name: from
+          in: query
+          required: false
+          description: Inicio del período (fecha de registro del referido, inclusive).
+          schema:
+            type: string
+            format: date
+            example: "2026-08-01"
+        - name: to
+          in: query
+          required: false
+          description: Fin del período (fecha de registro del referido, inclusive).
+          schema:
+            type: string
+            format: date
+            example: "2026-08-31"
+        - name: referrerId
+          in: query
+          required: false
+          description: >
+            Filtra por participante referidor. En la Web de Puntos el Gateway
+            lo fuerza al participante autenticado.
+          schema:
+            type: string
+            pattern: "^prt_[a-z0-9]+$"
+            example: "prt_8f2c1a"
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Format'
+      responses:
+        '200':
+          description: Página de referidos (json) o archivo de exportación (xlsx)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReferralPage'
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /referrals/{referralId}/status:
+    patch:
+      operationId: changeReferralStatus
+      tags: [referrals]
+      summary: Cambiar el estado de un referido
+      description: |
+        Avanza el ciclo del referido (`REGISTERED` → `CONTACTED` →
+        `CONVERTED` | `DISCARDED`) con una nota opcional de auditoría.
+        Una transición fuera del ciclo responde `422`.
+
+        **REQUIERE VALIDACIÓN de negocio**: el ciclo exacto de estados (¿puede
+        pasar de `REGISTERED` directo a `CONVERTED`?) y si el referidor gana
+        puntos al convertir — si acredita, la regla vive en el **Core de
+        Puntos** (este servicio solo publicaría el evento de conversión).
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PATCH "http://participantes-membresias.internal/api/v1/referrals/ref_7k2m9d/status" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"status":"CONTACTED","note":"Contactado por teléfono; interesado en registrarse"}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/ReferralId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  $ref: '#/components/schemas/ReferralStatus'
+                note:
+                  type: string
+                  description: Nota del gestor sobre el cambio (auditoría).
+                  example: "Contactado por teléfono; interesado en registrarse"
+      responses:
+        '200':
+          description: Estado actualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Referral'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: >
+            Transición de estado no permitida (ej. reabrir un referido ya
+            `CONVERTED`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /referral-status-batches:
+    post:
+      operationId: createReferralStatusBatch
+      tags: [referrals]
+      summary: Cambio masivo de estado de referidos (batch)
+      description: |
+        Cambio de estados masivo vía archivo (`multipart/form-data`),
+        procesado de forma asíncrona (`202` + `batchId`). Columnas esperadas:
+        `referralId`, `status` (REGISTERED|CONTACTED|CONVERTED|DISCARDED),
+        `note`. Cada fila aplica la misma validación de transición que
+        `changeReferralStatus`; las filas rechazadas aparecen en `errors[]`
+        del estado del lote.
+
+        El path es top-level (`/referral-status-batches`, mismo patrón que
+        `/participant-status-batches`) para no competir con la variable
+        `/referrals/{referralId}`.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://participantes-membresias.internal/api/v1/referral-status-batches" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 8b3d5f40-2a6c-4e1d-9b87-fed123cba456" \
+              -F "file=@referidos_estados_agosto.xlsx"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BulkFileUpload'
+      responses:
+        '202':
+          description: Lote aceptado; el procesamiento es asíncrono.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchAccepted'
+              example:
+                batchId: "bat_01j9c7"
+                fileName: "referidos_estados_agosto.xlsx"
+                statusUrl: "/api/v1/referral-status-batches/bat_01j9c7"
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Misma `Idempotency-Key` con cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          description: El archivo excede el máximo permitido (~10.000 filas / 10 MB).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /referral-status-batches/{batchId}:
+    get:
+      operationId: getReferralStatusBatchStatus
+      tags: [referrals]
+      summary: Estado de un cambio masivo de estado de referidos
+      description: >
+        Avance del procesamiento asíncrono del lote — filas procesadas,
+        exitosas, fallidas y el detalle de errores por fila (referido
+        inexistente, transición no permitida).
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://participantes-membresias.internal/api/v1/referral-status-batches/bat_01j9c7" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: batchId
+          in: path
+          required: true
+          schema: { type: string, example: "bat_01j9c7" }
+      responses:
+        '200':
+          description: Estado y resultados del lote
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchStatus'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /segments:
+    get:
+      operationId: listSegments
+      tags: [segments]
+      summary: Listar segmentos del programa
+      description: >
+        Página de segmentos del programa, con filtro por estado. El
+        `memberCount` de cada segmento es aproximado (se recalcula
+        periódicamente); la lista exacta se consulta con `listSegmentMembers`.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://participantes-membresias.internal/api/v1/segments?status=ACTIVE&page=0&size=20" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/SegmentStatus'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de segmentos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SegmentPage'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+    post:
+      operationId: createSegment
+      tags: [segments]
+      summary: Crear un segmento
+      description: |
+        Crea un segmento definido por **criterios** sobre los campos dinámicos
+        del esquema de perfil (ADR-019) — ver `SegmentCriteria`. La membresía
+        se computa dinámicamente al evaluar (banners/popups del Core de
+        Catálogo lo referencian por id): NO existe carga de miembros por Excel.
+
+        Cada `fieldKey` de `fieldCriteria` debe ser un campo `SELECT`,
+        `MULTI_SELECT` o `BOOLEAN` ACTIVE de algún esquema de perfil del
+        programa (`422` con detalle por campo en otro caso).
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://participantes-membresias.internal/api/v1/segments" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 4a7c9e50-6b2d-4f8e-8a15-cba456fed789" \
+              -H "Content-Type: application/json" \
+              -d '{"name":"Vendedores Lima Sur tier premium","description":"Vendedores de la zona Lima Sur asignados al tier premium","criteria":{"catalogIds":["cat_el-tornillo_premium"],"fieldCriteria":[{"fieldKey":"zona_ventas","values":["lima_sur"]},{"fieldKey":"cargo","values":["vendedor"]}]}}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SegmentInput'
+      responses:
+        '201':
+          description: Segmento creado (estado inicial `ACTIVE`).
+          headers:
+            Location:
+              description: URL del segmento creado.
+              schema:
+                type: string
+                example: /api/v1/segments/seg_vendedores_lima_sur
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Segment'
+        '200':
+          description: Repetición idempotente (misma `Idempotency-Key`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Segment'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: >
+            Ya existe un segmento con ese nombre en el programa, o
+            `Idempotency-Key` reutilizada con cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: >
+            `criteria` inválido — vacío (sin ninguna condición), un
+            `fieldKey` que no existe en ningún esquema del programa, un campo
+            no segmentable (TEXT libre, FILE), un `value` que no es una
+            opción del campo referenciado, o un `catalogId`/`companyId` que
+            no pertenece al programa; `fields[]` detalla cada criterio
+            rechazado.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ValidationProblem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /segments/{segmentId}:
+    put:
+      operationId: updateSegment
+      tags: [segments]
+      summary: Actualizar un segmento
+      description: >
+        Reemplaza nombre, descripción y criterios del segmento. Como la
+        membresía se computa dinámicamente, el cambio de criterios surte
+        efecto inmediato en el targeting (banners/popups que referencian el
+        segmento) — no hay recarga de miembros.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PUT "http://participantes-membresias.internal/api/v1/segments/seg_vendedores_lima_sur" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"name":"Vendedores Lima Sur tier premium","description":"Vendedores y supervisores de Lima Sur en el tier premium","criteria":{"catalogIds":["cat_el-tornillo_premium"],"fieldCriteria":[{"fieldKey":"zona_ventas","values":["lima_sur"]},{"fieldKey":"cargo","values":["vendedor","supervisor"]}]}}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/SegmentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SegmentInput'
+      responses:
+        '200':
+          description: Segmento actualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Segment'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: >
+            `criteria` inválido — mismas reglas que en `createSegment`;
+            `fields[]` detalla cada criterio rechazado.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ValidationProblem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /segments/{segmentId}/status:
+    patch:
+      operationId: changeSegmentStatus
+      tags: [segments]
+      summary: Activar o archivar un segmento
+      description: >
+        Un segmento NUNCA se borra: se archiva (`ARCHIVED`) y puede
+        reactivarse (`ACTIVE`). Un segmento archivado deja de ofrecerse para
+        targeting nuevo; los banners/popups que ya lo referencian dejan de
+        mostrar contenido segmentado por él hasta reactivarlo.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PATCH "http://participantes-membresias.internal/api/v1/segments/seg_vendedores_lima_sur/status" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"status":"ARCHIVED","reason":"Campaña Lima Sur finalizada"}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/SegmentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  $ref: '#/components/schemas/SegmentStatus'
+                reason:
+                  type: string
+                  description: Motivo del cambio (auditoría).
+                  example: "Campaña Lima Sur finalizada"
+      responses:
+        '200':
+          description: Estado actualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Segment'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /segments/{segmentId}/members:
+    get:
+      operationId: listSegmentMembers
+      tags: [segments]
+      summary: Miembros actuales de un segmento
+      description: >
+        Devuelve la membresía **evaluada HOY** (los criterios se computan
+        sobre los perfiles vigentes al momento de la consulta), paginada.
+        Es la vista que el backoffice usa para verificar a quién alcanza el
+        targeting antes de publicar un banner o popup. Con `format=xlsx`
+        exporta la lista completa del segmento a Excel.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://participantes-membresias.internal/api/v1/segments/seg_vendedores_lima_sur/members?page=0&size=20" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/SegmentId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Format'
+      responses:
+        '200':
+          description: Página de participantes que cumplen los criterios hoy (json) o archivo de exportación (xlsx).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParticipantPage'
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /term-acceptances:
+    post:
+      operationId: recordTermAcceptance
+      tags: [term-acceptances]
+      summary: Registrar la aceptación de un TyC
+      description: |
+        Registra que el participante autenticado aceptó una versión de los
+        Términos y Condiciones de su tier — la web/BFF la invoca en el momento
+        del clic ("Acepto los términos") durante el registro, el primer ingreso
+        o el checkout (cuando `redemption.termsRequired` está activa).
+
+        Reglas:
+        - El `participantId` NUNCA viaja en el cuerpo: lo fuerza el Gateway
+          desde el token (nadie acepta por otro).
+        - **Idempotencia natural**: repetir la misma aceptación (mismo
+          participante + `termId` + `termVersion`) responde `200` con el
+          registro original — la evidencia no se duplica.
+        - `ipAddress` y `userAgent` los inyecta el Gateway/BFF (evidencia
+          técnica del acto de aceptación); el frontend no los envía.
+        - Un registro de aceptación **jamás se edita ni se borra** (es
+          evidencia legal — no existen PUT ni DELETE).
+        - El `termId`/`termVersion` referencia el TyC del Core de Catálogo
+          (el TyC es publish-only: una versión aceptada nunca cambia de texto).
+          Si `termVersion` no corresponde al `termId`, responde `404`.
+        - Aceptar una versión ya reemplazada (`SUPERSEDED` — la carrera real:
+          el admin publicó una versión nueva mientras el participante tenía el
+          modal abierto) responde `422` (`term-version-superseded`): la web
+          debe re-mostrar el TyC vigente antes de aceptar.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://participantes-membresias.internal/api/v1/term-acceptances" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"termId":"trm_v3","termVersion":3}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TermAcceptanceCreate'
+            examples:
+              aceptacionCheckout:
+                summary: Aceptación al canjear con termsRequired activa
+                value:
+                  termId: "trm_v3"
+                  termVersion: 3
+      responses:
+        '201':
+          description: Aceptación registrada como evidencia.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TermAcceptance'
+              examples:
+                registrada:
+                  summary: Evidencia creada
+                  value:
+                    id: "tac_01jc5m"
+                    participantId: "prt_8f2c1a"
+                    termId: "trm_v3"
+                    termVersion: 3
+                    channel: WEB
+                    ipAddress: "190.234.118.42"
+                    userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5)"
+                    acceptedAt: "2026-08-18T20:14:07Z"
+        '200':
+          description: >
+            Repetición idempotente: el participante ya había aceptado esa misma
+            versión; se devuelve el registro original.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TermAcceptance'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: >
+            El `termId` no existe en el tier del participante, o la combinación
+            `termId`↔`termVersion` no corresponde.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: >
+            La versión ya fue reemplazada por una más nueva
+            (`term-version-superseded`) — re-muestra el TyC vigente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+    get:
+      operationId: listTermAcceptances
+      tags: [term-acceptances]
+      summary: Reporte de aceptaciones de TyC
+      description: >
+        El reporte auditable: quién aceptó qué versión y cuándo, con la
+        evidencia técnica (canal, IP, user agent). El participante web solo ve
+        SUS aceptaciones (el Gateway fuerza el `participantId` del token, y
+        con `format=xlsx` puede exportar solo las suyas); el backoffice
+        consulta y exporta las del programa — es la respuesta a
+        "este participante nunca aceptó esas condiciones".
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://participantes-membresias.internal/api/v1/term-acceptances?termId=trm_v3&from=2026-01-01&to=2026-08-18&page=0&size=50" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: participantId
+          in: query
+          required: false
+          description: Filtra por participante (para el web, el Gateway lo fuerza al del token).
+          schema:
+            type: string
+            example: "prt_8f2c1a"
+        - name: termId
+          in: query
+          required: false
+          description: Filtra por versión de TyC.
+          schema:
+            type: string
+            example: "trm_v3"
+        - name: from
+          in: query
+          required: false
+          schema: { type: string, format: date, example: "2026-01-01" }
+        - name: to
+          in: query
+          required: false
+          schema: { type: string, format: date, example: "2026-08-18" }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Format'
+      responses:
+        '200':
+          description: Página de aceptaciones (json) o archivo de exportación (xlsx).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TermAcceptancePage'
+              examples:
+                reporteAuditoria:
+                  summary: Aceptaciones de la versión vigente
+                  value:
+                    items:
+                      - id: "tac_01jc5m"
+                        participantId: "prt_8f2c1a"
+                        termId: "trm_v3"
+                        termVersion: 3
+                        channel: WEB
+                        ipAddress: "190.234.118.42"
+                        userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5)"
+                        acceptedAt: "2026-08-18T20:14:07Z"
+                    page: 0
+                    size: 50
+                    totalItems: 1180
+                    totalPages: 24
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+components:
+  securitySchemes:
+    internalAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >
+        JWT interno de servicio-a-servicio emitido/propagado por el Gateway
+        (además del mTLS a nivel de transporte).
+
+  parameters:
+    UIRequestHeader:
+      name: X-UIRequest
+      in: header
+      required: true
+      description: Contexto de tenant resuelto y firmado por el Gateway.
+      schema:
+        type: string
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: true
+      description: Identificador de correlación propagado end-to-end (OpenTelemetry).
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Clave de idempotencia para operaciones de creación.
+      schema:
+        type: string
+        format: uuid
+    ParticipantId:
+      name: participantId
+      in: path
+      required: true
+      description: >
+        Id del participante. Siempre lleva el prefijo `prt_` — el literal `me`
+        (self-service) queda fuera del espacio de ids y no colisiona con esta variable.
+      schema:
+        type: string
+        pattern: "^prt_[a-z0-9]+$"
+        example: "prt_8f2c1a"
+    CompanyId:
+      name: companyId
+      in: path
+      required: true
+      schema:
+        type: string
+        example: "emp_andina"
+    FileId:
+      name: fileId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^file_[a-z0-9]+$'
+        example: "file_9f3k2m"
+    CatalogId:
+      name: catalogId
+      in: path
+      required: true
+      description: >
+        Id del catálogo (TIER, ADR-018) cuyo esquema de perfil se consulta o
+        administra. Debe pertenecer al programa del `UIRequest`.
+      schema:
+        type: string
+        pattern: "^cat_[a-z0-9_-]+$"
+        example: "cat_el-tornillo_main"
+    FieldKey:
+      name: fieldKey
+      in: path
+      required: true
+      description: >
+        Key del campo dinámico (inmutable — es la columna del Excel y la clave
+        del valor en `customFields`).
+      schema:
+        type: string
+        pattern: "^[a-z][a-z0-9_]{1,39}$"
+        example: "concesionario"
+    ReferralId:
+      name: referralId
+      in: path
+      required: true
+      description: Id del referido. Siempre lleva el prefijo `ref_`.
+      schema:
+        type: string
+        pattern: "^ref_[a-z0-9]+$"
+        example: "ref_7k2m9d"
+    SegmentId:
+      name: segmentId
+      in: path
+      required: true
+      description: Id del segmento. Siempre lleva el prefijo `seg_`.
+      schema:
+        type: string
+        pattern: "^seg_[a-z0-9_-]+$"
+        example: "seg_vendedores_lima_sur"
+    Page:
+      name: page
+      in: query
+      required: false
+      description: Número de página, base 0.
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Size:
+      name: size
+      in: query
+      required: false
+      description: Tamaño de página.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Format:
+      name: format
+      in: query
+      required: false
+      description: Formato de salida — json (default) o xlsx para exportación a Excel.
+      schema:
+        type: string
+        enum: [json, xlsx]
+        default: json
+
+  responses:
+    BadRequest:
+      description: Request malformado (validación sintáctica).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: Token ausente o inválido.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: El recurso no pertenece al tenant del UIRequest, o el scope no autoriza la operación.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: Recurso no encontrado (dentro del tenant del UIRequest).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InternalError:
+      description: Error interno no manejado.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  schemas:
+    Problem:
+      type: object
+      description: Formato estándar de error (Problem Details, RFC 9457 — obsoleta a RFC 7807), común a todos los Cores.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri
+          example: "https://apis.promotick.com/problems/participant-already-exists"
+        title:
+          type: string
+          example: "Participante ya registrado"
+        status:
+          type: integer
+          example: 409
+        detail:
+          type: string
+          example: "Ya existe un participante con documento DNI 45671234 en el programa."
+        instance:
+          type: string
+          format: uri-reference
+          description: URI que identifica la ocurrencia específica del problema (ej. la ruta del request que falló).
+          example: "/api/v1/participants"
+        correlationId:
+          type: string
+          example: "c0rr-1234"
+
+    ParticipantStatus:
+      type: string
+      description: |
+        Estado explícito del participante.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Equivalencia legacy de <code>estadoParticipante</code>: -2 = credenciales
+        expiradas, 0 = expirado/inactivo, positivos = activo.
+        </details>
+      enum:
+        - ACTIVE
+        - PENDING_ACTIVATION
+        - DISABLED
+        - BLOCKED
+
+    ParticipantRegistration:
+      type: object
+      required: [documentType, documentNumber, firstName, lastName, email, credentialMode]
+      properties:
+        documentType:
+          type: string
+          description: Tipo de documento de identidad (vocabulario por país/programa).
+          example: "DNI"
+        documentNumber:
+          type: string
+          example: "45671234"
+        firstName:
+          type: string
+          example: "María"
+        lastName:
+          type: string
+          example: "Andrade"
+        email:
+          type: string
+          format: email
+          example: "maria.andrade@example.com"
+        phone:
+          type: string
+          example: "+51987654321"
+        birthDate:
+          type: string
+          format: date
+          example: "1992-04-23"
+        credentialMode:
+          type: string
+          description: >
+            Cómo se provisiona la credencial en Keycloak — `INVITE` envía un
+            enlace para que el participante defina su contraseña;
+            `TEMPORARY_PASSWORD` genera una temporal que debe cambiarse al
+            primer login.
+          enum: [INVITE, TEMPORARY_PASSWORD]
+        catalogId:
+          type: string
+          description: Catálogo (tier) inicial — si se omite, se asigna el defaultCatalogId del programa.
+          example: "cat_el-tornillo_main"
+        segmentation:
+          $ref: '#/components/schemas/Segmentation'
+        customFields:
+          type: object
+          description: >
+            Valores iniciales de los campos dinámicos del esquema de perfil del
+            catálogo destino (ADR-019). Se validan campo a campo contra la
+            definición; un valor inválido responde `422` con el `errorMessage`
+            configurado. En el auto-registro desde la web solo se aceptan keys
+            con `editableBy` `PARTICIPANT` o `BOTH`; el registro administrativo
+            acepta cualquier `editableBy`.
+          additionalProperties: true
+          example:
+            zona_ventas: "lima_sur"
+            cargo: "vendedor"
+            ruc_empleador: "20512345678"
+            marcas_que_vende: ["bosch", "makita"]
+            talla_polo: "M"
+            acepta_comunicaciones: true
+
+    ParticipantUpdate:
+      type: object
+      description: Campos actualizables del perfil (todos opcionales; los ausentes no cambian).
+      properties:
+        firstName:
+          type: string
+          example: "María"
+        lastName:
+          type: string
+          example: "Andrade"
+        email:
+          type: string
+          format: email
+          example: "maria.andrade@example.com"
+        phone:
+          type: string
+          example: "+51987654321"
+        birthDate:
+          type: string
+          format: date
+          example: "1992-04-23"
+        address:
+          $ref: '#/components/schemas/Address'
+        segmentation:
+          $ref: '#/components/schemas/Segmentation'
+        customFields:
+          type: object
+          description: >
+            Campos dinámicos a actualizar (ADR-019). Al ser una operación
+            administrativa admite cualquier `editableBy`, incluidos los campos
+            solo-admin como `concesionario`. Las keys ausentes no cambian.
+          additionalProperties: true
+          example:
+            concesionario: "derco_surquillo"
+            zona_ventas: "lima_sur"
+
+    Segmentation:
+      type: object
+      deprecated: true
+      description: |
+        **Legacy — en migración a campos dinámicos (ADR-019).** Dimensiones de
+        segmentación planas heredadas del monolito. La segmentación se modela
+        ahora como campos `SELECT` del esquema de perfil dinámico (ej.
+        `concesionario`, `zona_ventas` en `customFields`); este objeto se
+        conserva temporalmente solo para compatibilidad mientras las webs y el
+        admin migran — no lo uses en integraciones nuevas. La relación con
+        Empresas (ADR-005) es aparte: es estructural, NO es un campo dinámico
+        ni parte de este objeto.
+
+        <details><summary>Nota de migración (monolito wilson-ec)</summary>
+        Equivale a las FKs planas concesionario/distribuidor/tipo/subtipo del
+        monolito. Destino: cada dimensión pasa a ser un campo
+        <code>SELECT</code> dinámico del esquema del catálogo y este objeto
+        desaparecerá del contrato.
+        </details>
+      properties:
+        dealerId:
+          type: string
+          description: Concesionario al que pertenece.
+          example: "cnc_derco_surquillo"
+        distributorId:
+          type: string
+          example: "dst_04"
+        participantTypeId:
+          type: string
+          description: Tipo de participante (tier/segmento).
+          example: "tpo_vendedor"
+        participantSubtypeId:
+          type: string
+          example: "sub_senior"
+          description: Subtipo de participante.
+        regionId:
+          type: string
+          example: "reg_lima"
+
+    Participant:
+      type: object
+      required: [id, identityId, programId, catalogId, documentType, documentNumber, firstName, lastName, status, createdAt]
+      properties:
+        id:
+          type: string
+          example: "prt_8f2c1a"
+        identityId:
+          type: string
+          description: El `sub` del usuario en Keycloak — vínculo perfil↔identidad.
+          example: "kc_7d3e9f10-22ab-4c56"
+        programId:
+          type: string
+          example: "prg_wilson-ec"
+        catalogId:
+          type: string
+          description: >
+            Catálogo (TIER) al que está asignado el participante dentro del
+            programa (ADR-018) — determina su experiencia completa: branding,
+            módulos, contenido, mailings y surtido. Es el catalogId que el
+            Gateway pone en el UIRequest cuando este participante navega.
+          example: "cat_el-tornillo_main"
+        documentType:
+          type: string
+          example: "DNI"
+        documentNumber:
+          type: string
+          example: "45671234"
+        firstName:
+          type: string
+          example: "María"
+        lastName:
+          type: string
+          example: "Andrade"
+        email:
+          type: string
+          format: email
+          example: "maria.andrade@example.com"
+        phone:
+          type: string
+          example: "+51987654321"
+        birthDate:
+          type: string
+          format: date
+          example: "1992-04-23"
+        address:
+          $ref: '#/components/schemas/Address'
+        status:
+          $ref: '#/components/schemas/ParticipantStatus'
+        redemptionEnabled:
+          type: boolean
+          description: Si el participante puede canjear (independiente del login — un participante ACTIVE puede tener el canje bloqueado).
+          default: true
+        segmentation:
+          $ref: '#/components/schemas/Segmentation'
+        companyIds:
+          type: array
+          description: Empresas activas del participante.
+          items:
+            type: string
+          example: ["emp_andina"]
+        customFields:
+          type: object
+          description: >
+            Valores de los campos dinámicos definidos en el esquema de perfil
+            del catálogo (tier) del participante (ADR-019). Cada valor va
+            tipado según el `type` del campo: string (TEXT/DATE/EMAIL/PHONE y
+            el `value` de SELECT), number (NUMBER), boolean (BOOLEAN), array
+            de strings (MULTI_SELECT) o el id del archivo subido (FILE,
+            formato `file_…` — pattern `^file_[a-z0-9]+$`). El `fileId` lo
+            emite `uploadProfileFile` (`POST /profile-files`) — es esa subida
+            la que hace cumplir `allowedExtensions` y `maxSizeMb`; al guardar el
+            perfil solo se valida que el id exista y pertenezca al
+            participante. Incluye también los valores de campos `ARCHIVED`:
+            la lectura nunca los oculta ni los invalida (solo se re-valida al
+            escribir, no al leer).
+          additionalProperties: true
+          example:
+            concesionario: "derco_surquillo"
+            zona_ventas: "lima_sur"
+            cargo: "vendedor"
+            ruc_empleador: "20512345678"
+            marcas_que_vende: ["bosch", "makita"]
+            talla_polo: "M"
+            constancia_trabajo: "file_9f3k2m"
+            acepta_comunicaciones: true
+        profileComplete:
+          type: boolean
+          readOnly: true
+          description: >
+            Computado por el sistema: `true` cuando todos los campos requeridos
+            ACTIVE del esquema de SU catálogo tienen valor. El gate del primer
+            ingreso solo considera los requeridos que el participante puede
+            completar (`editableBy` `PARTICIPANT` o `BOTH`): mientras falte
+            alguno de ESOS, la web fuerza el formulario de perfil (no existe
+            un flag "askOnFirstLogin": esta ES la regla). Un requerido
+            solo-admin pendiente (ej. `concesionario` sin asignar) mantiene
+            `profileComplete=false` pero NO bloquea al participante — lo
+            completa el administrador por su lado.
+        profileCompletedAt:
+          type: string
+          format: date-time
+          nullable: true
+          readOnly: true
+          description: >
+            Momento en que el perfil quedó completo por primera vez — metadato
+            de auditoría del sistema, NUNCA un campo dinámico.
+          example: "2026-08-15T09:30:00Z"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-08-01T12:00:00Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2026-08-15T09:30:00Z"
+
+    ParticipantPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Participant'
+        page:
+          type: integer
+          example: 0
+        size:
+          type: integer
+          example: 20
+        totalItems:
+          type: integer
+          example: 134
+        totalPages:
+          type: integer
+          example: 7
+
+    Membership:
+      type: object
+      required: [participantId, companyId, joinedAt]
+      properties:
+        participantId:
+          type: string
+          example: "prt_8f2c1a"
+        companyId:
+          type: string
+          example: "emp_andina"
+        companyName:
+          type: string
+          example: "Distribuidora Andina S.A."
+        joinedAt:
+          type: string
+          format: date-time
+          example: "2026-08-10T16:20:00Z"
+
+    BulkFileUpload:
+      type: object
+      required: [file]
+      properties:
+        file:
+          type: string
+          format: binary
+          description: Archivo Excel (.xlsx) o CSV con las filas a procesar — máximo ~10.000 filas / 10 MB.
+        notes:
+          type: string
+          description: Nota opcional del operador (auditoría).
+          example: "Alta masiva agosto"
+
+    BatchAccepted:
+      type: object
+      required: [batchId, fileName, statusUrl]
+      properties:
+        batchId: { type: string, example: "bat_01j7c4" }
+        fileName: { type: string, example: "participantes_agosto.xlsx" }
+        statusUrl: { type: string, example: "/api/v1/participant-batches/bat_01j7c4" }
+
+    BatchStatus:
+      type: object
+      required: [batchId, status, totalRows, processed, succeeded, failed]
+      properties:
+        batchId: { type: string, example: "bat_01j7c4" }
+        status:
+          type: string
+          enum: [PROCESSING, COMPLETED, COMPLETED_WITH_ERRORS, FAILED]
+        totalRows: { type: integer, example: 3500 }
+        processed: { type: integer, example: 3500 }
+        succeeded: { type: integer, example: 3480 }
+        failed: { type: integer, example: 20 }
+        errors:
+          type: array
+          description: >
+            Detalle de filas fallidas — número de fila y motivo. Cuando la
+            falla es de validación contra el esquema de perfil (ADR-019),
+            `problem.fields[]` trae, por campo inválido, la `key` y el
+            `errorMessage` configurado en el esquema.
+          items:
+            type: object
+            required: [rowIndex, problem]
+            properties:
+              rowIndex: { type: integer, example: 42 }
+              problem:
+                $ref: '#/components/schemas/ValidationProblem'
+
+    TermAcceptanceCreate:
+      type: object
+      required: [termId, termVersion]
+      properties:
+        termId:
+          type: string
+          description: Versión del TyC aceptada (recurso del Core de Catálogo, publish-only).
+          example: "trm_v3"
+        termVersion:
+          type: integer
+          description: Número de versión — redundante con termId para evidencia legible.
+          example: 3
+
+    TermAcceptance:
+      type: object
+      description: >
+        Evidencia inmutable de aceptación de un TyC — jamás se edita ni se
+        borra. `ipAddress`/`userAgent` los inyecta el Gateway/BFF.
+      required: [id, participantId, termId, termVersion, channel, acceptedAt]
+      properties:
+        id:
+          type: string
+          example: "tac_01jc5m"
+        participantId:
+          type: string
+          example: "prt_8f2c1a"
+        termId:
+          type: string
+          example: "trm_v3"
+        termVersion:
+          type: integer
+          example: 3
+        channel:
+          type: string
+          description: Canal donde ocurrió la aceptación (del UIRequest).
+          enum: [WEB, WEB_SAAS]
+          example: WEB
+        ipAddress:
+          type: string
+          description: IP del participante al momento de aceptar (evidencia técnica).
+          example: "190.234.118.42"
+        userAgent:
+          type: string
+          description: Navegador/dispositivo al momento de aceptar (evidencia técnica).
+          example: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5)"
+        acceptedAt:
+          type: string
+          format: date-time
+          example: "2026-08-18T20:14:07Z"
+
+    TermAcceptancePage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TermAcceptance'
+        page: { type: integer, example: 0 }
+        size: { type: integer, example: 50 }
+        totalItems: { type: integer, example: 1180 }
+        totalPages: { type: integer, example: 24 }
+
+    ProfileFile:
+      type: object
+      description: >
+        Archivo adjunto de un campo FILE del perfil (ADR-019): el resultado de
+        `uploadProfileFile`, cuyo `id` se guarda luego en `customFields`.
+      required: [id, fieldKey, fileName, contentType, sizeBytes, createdAt]
+      properties:
+        id:
+          type: string
+          pattern: '^file_[a-z0-9]+$'
+          example: "file_9f3k2m"
+        fieldKey:
+          type: string
+          description: Campo FILE del esquema al que pertenece.
+          example: "constancia_trabajo"
+        fileName:
+          type: string
+          description: Nombre original del archivo subido.
+          example: "constancia_trabajo_jvaldez.pdf"
+        contentType:
+          type: string
+          example: "application/pdf"
+        sizeBytes:
+          type: integer
+          example: 482113
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: >
+            Vencimiento del huérfano: si el id no se referencia en
+            `customFields` antes de esta hora (24 h), el archivo se elimina.
+            null cuando ya está referenciado (el archivo es permanente).
+          example: "2026-08-19T15:30:00Z"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-08-18T15:30:00Z"
+
+    ValidationProblem:
+      description: >
+        Error de validación por campo — Problem Details (RFC 9457) extendido
+        con `fields[]`. Cuando la regla violada es de VALOR, el `message` de
+        cada entrada ES el `errorMessage` configurado en el esquema de perfil,
+        tal cual: es el mismo texto que muestra la web y el que aparece en el
+        error por fila de un batch. Para otras reglas (campo solo-admin en
+        self-service, campo archivado, definición de esquema inválida), es un
+        mensaje del sistema en español neutro con "tú".
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          properties:
+            fields:
+              type: array
+              description: Campos rechazados, uno por regla violada.
+              items:
+                type: object
+                required: [key, message]
+                properties:
+                  key:
+                    type: string
+                    description: Key del campo rechazado (núcleo o dinámico).
+                    example: "ruc_empleador"
+                  message:
+                    type: string
+                    description: >
+                      El `errorMessage` configurado del campo, tal cual, cuando
+                      la regla violada es de valor; para violaciones
+                      estructurales (editableBy, campo archivado, esquema
+                      inválido), un mensaje del sistema.
+                    example: "El RUC debe tener 11 dígitos y empezar con 10 o 20"
+                  rejectedValue:
+                    description: Valor recibido que provocó el rechazo (tipado según el campo).
+                    example: "123456"
+
+    ProfileSchema:
+      type: object
+      description: >
+        Esquema de perfil dinámico de un catálogo (tier) — ADR-019. Define SOLO
+        los campos dinámicos: el núcleo inmutable (`documentType`,
+        `documentNumber`, `firstName`, `lastName`, `email`) siempre existe y
+        siempre es requerido. De esta única definición se derivan el formulario
+        web, la validación backend y la plantilla de importación.
+      required: [catalogId, fields]
+      properties:
+        catalogId:
+          type: string
+          description: Catálogo (tier) dueño del esquema.
+          example: "cat_el-tornillo_main"
+        fields:
+          type: array
+          description: Campos dinámicos, ordenados por `order`.
+          items:
+            $ref: '#/components/schemas/FieldDefinition'
+        updatedAt:
+          type: string
+          format: date-time
+          readOnly: true
+          description: Última modificación del esquema (auditoría).
+          example: "2026-08-15T09:30:00Z"
+
+    ProfileSchemaUpdate:
+      type: object
+      description: >
+        Cuerpo del `PUT`: la definición completa que reemplaza al esquema
+        vigente. Un `key` existente que no aparezca aquí se archiva
+        (`status: ARCHIVED`) — nunca se borra.
+      required: [fields]
+      properties:
+        fields:
+          type: array
+          description: Definición completa de los campos dinámicos del catálogo.
+          items:
+            $ref: '#/components/schemas/FieldDefinition'
+
+    FieldDefinition:
+      type: object
+      description: >
+        Definición de un campo dinámico del perfil. La segmentación operativa
+        (ej. `concesionario`, `zona_ventas`) se modela con campos `SELECT` de
+        este tipo; las fechas de auditoría (`createdAt`, `profileCompletedAt`)
+        NO son campos dinámicos — son metadatos readOnly del sistema.
+      required: [key, label, type, required, editableBy, order, status]
+      properties:
+        key:
+          type: string
+          pattern: "^[a-z][a-z0-9_]{1,39}$"
+          description: >
+            Clave técnica — INMUTABLE una vez creado el campo: es el header
+            técnico de la columna en la plantilla Excel (con `*` final si es
+            requerido — sufijo visual que el batch ignora al matchear) y la
+            clave del valor en `customFields`.
+          example: "concesionario"
+        label:
+          type: string
+          description: >
+            Etiqueta visible en la UI y en la fila descriptiva secundaria de
+            la plantilla Excel. NUNCA es el header de matching de columnas:
+            ese es siempre el `key`.
+          example: "Concesionario"
+        type:
+          type: string
+          description: >
+            Tipo del campo (v1). Un `key` existente NUNCA puede cambiar de tipo.
+          enum: [TEXT, NUMBER, DATE, EMAIL, PHONE, SELECT, MULTI_SELECT, BOOLEAN, FILE]
+        required:
+          type: boolean
+          description: >
+            Si es obligatorio. Los requeridos ACTIVE determinan el flag
+            computado `profileComplete` del participante y van marcados con
+            `*` en la plantilla Excel.
+        editableBy:
+          type: string
+          description: >
+            Quién puede escribir el valor — un campo puede ser visible para el
+            participante pero editable solo por el admin (ej. el concesionario
+            asignado). `updateMyProfile` rechaza con `422` los campos `ADMIN`.
+          enum: [PARTICIPANT, ADMIN, BOTH]
+        order:
+          type: integer
+          description: Posición en el formulario web y en la plantilla Excel.
+          example: 1
+        status:
+          type: string
+          description: >
+            Un campo NUNCA se borra: se archiva. Un campo `ARCHIVED` deja de
+            aparecer en formulario y plantilla, pero los valores históricos se
+            conservan (solo se re-valida al escribir, no al leer).
+          enum: [ACTIVE, ARCHIVED]
+        validation:
+          $ref: '#/components/schemas/FieldValidation'
+        errorMessage:
+          type: string
+          description: >
+            Mensaje configurado POR CAMPO, en español neutro con "tú". Se
+            devuelve tal cual en el `422` de la API (`fields[].message`), en
+            la web y en el error por fila del batch.
+          example: "Selecciona el concesionario al que perteneces"
+        options:
+          type: array
+          description: >
+            Solo `SELECT`/`MULTI_SELECT`. Cargables inline aquí ("a mano") o
+            por Excel vía `createOptionBatch`. Un campo ACTIVE y requerido
+            necesita al menos una opción ACTIVE. En el `PUT` del esquema, si
+            un campo existente viene sin `options` sus opciones vigentes se
+            conservan intactas (incluidas las cargadas por batch); si trae la
+            lista, aplica semántica REPLACE — las ausentes se archivan, nunca
+            se borran.
+          items:
+            $ref: '#/components/schemas/FieldOption'
+
+    FieldValidation:
+      type: object
+      description: Restricciones opcionales, coherentes con el `type` del campo.
+      properties:
+        minLength:
+          type: integer
+          description: Solo TEXT — longitud mínima.
+          example: 11
+        maxLength:
+          type: integer
+          description: Solo TEXT — longitud máxima.
+          example: 11
+        min:
+          type: number
+          description: Solo NUMBER — valor mínimo.
+          example: 0
+        max:
+          type: number
+          description: Solo NUMBER — valor máximo.
+          example: 999999
+        pattern:
+          type: string
+          description: >
+            TEXT/NUMBER — expresión regular. Evita construcciones vulnerables
+            a ReDoS (cuantificadores anidados sobre el mismo grupo).
+          example: '^(10|20)\d{9}$'
+        minDate:
+          type: string
+          description: Solo DATE — fecha mínima ISO 8601; admite el valor simbólico `today`.
+          example: "1960-01-01"
+        maxDate:
+          type: string
+          description: Solo DATE — fecha máxima ISO 8601; admite el valor simbólico `today`.
+          example: "today"
+        maxSelections:
+          type: integer
+          description: Solo MULTI_SELECT — máximo de opciones elegibles.
+          example: 3
+        allowedExtensions:
+          type: array
+          description: >
+            Solo FILE — extensiones permitidas. Se hace cumplir en el momento
+            de SUBIR el archivo (`uploadProfileFile`, `POST /profile-files` —
+            la operación que emite el `fileId`), no al guardar el perfil —
+            `customFields` solo transporta el id resultante.
+          items:
+            type: string
+          example: ["pdf", "jpg", "png"]
+        maxSizeMb:
+          type: integer
+          description: >
+            Solo FILE — tamaño máximo del archivo en MB. Se hace cumplir en el
+            momento de SUBIR el archivo, igual que `allowedExtensions`.
+          example: 5
+
+    FieldOption:
+      type: object
+      description: Opción de un campo `SELECT`/`MULTI_SELECT`.
+      required: [value, label]
+      properties:
+        value:
+          type: string
+          pattern: "^[A-Za-z0-9_][A-Za-z0-9_-]{0,79}$"
+          description: >
+            Valor que se almacena en `customFields` y se escribe en la celda
+            del Excel de participantes. Formato slug (letras, números, `_` y
+            `-`; máximo 80 caracteres): NUNCA contiene `|` — el separador de
+            celdas MULTI_SELECT en la carga masiva — ni espacios.
+          example: "derco_surquillo"
+        label:
+          type: string
+          description: Texto visible en el formulario y en el dropdown del Excel.
+          example: "Derco Center Surquillo"
+        status:
+          type: string
+          description: >
+            Una opción NUNCA se borra: se archiva. Una opción `ARCHIVED` deja
+            de ofrecerse, pero los participantes que la tienen asignada no
+            quedan inválidos (solo se re-valida al escribir, no al leer).
+            Al escribir, reenviar el MISMO valor ya almacenado no se rechaza
+            aunque la opción esté archivada — solo se rechaza CAMBIAR a una
+            opción archivada.
+          enum: [ACTIVE, ARCHIVED]
+          default: ACTIVE
+
+    OptionBatchUpload:
+      type: object
+      required: [file, mode]
+      properties:
+        file:
+          type: string
+          format: binary
+          description: >
+            Archivo Excel (.xlsx) con columnas `value` y `label` — máximo
+            ~10.000 filas / 10 MB.
+        mode:
+          type: string
+          description: >
+            `APPEND` agrega/actualiza opciones; `REPLACE` además archiva las
+            que no vienen en el archivo (nunca las borra). En ambos modos,
+            todo `value` presente en el archivo queda `ACTIVE` — una opción
+            archivada cuyo `value` reaparece se reactiva.
+          enum: [APPEND, REPLACE]
+
+    MyProfileUpdate:
+      type: object
+      description: >
+        Campos que el participante puede editar sobre sí mismo (self-service).
+        En `customFields` solo se aceptan keys con `editableBy` `PARTICIPANT`
+        o `BOTH`; enviar un campo solo-admin responde `422`. Las keys y campos
+        ausentes no cambian.
+      properties:
+        firstName:
+          type: string
+          example: "María"
+        lastName:
+          type: string
+          example: "Andrade"
+        email:
+          type: string
+          format: email
+          example: "maria.andrade@example.com"
+        phone:
+          type: string
+          example: "+51987654321"
+        birthDate:
+          type: string
+          format: date
+          example: "1992-04-23"
+        address:
+          $ref: '#/components/schemas/Address'
+        customFields:
+          type: object
+          description: >
+            Campos dinámicos editables por el participante, validados contra
+            el esquema de perfil de su catálogo (tier).
+          additionalProperties: true
+          example:
+            talla_polo: "M"
+            marcas_que_vende: ["bosch", "makita"]
+            constancia_trabajo: "file_9f3k2m"
+            acepta_comunicaciones: true
+
+    ParticipantBatchUpload:
+      allOf:
+        - $ref: '#/components/schemas/BulkFileUpload'
+        - type: object
+          properties:
+            catalogId:
+              type: string
+              description: >
+                Catálogo (tier) destino del lote — determina el esquema de
+                perfil contra el que se valida cada fila. Si se omite, se usa
+                el `defaultCatalogId` del programa (coherente con el registro
+                individual).
+              example: "cat_el-tornillo_main"
+
+    Address:
+      type: object
+      description: >
+        Dirección de entrega de canjes del participante — el participante la
+        edita en "Mi perfil" (`updateMyProfile`) y el operador logístico la
+        usa como destino de los premios físicos. El distrito se referencia
+        por `ubigeoId` contra el maestro de ubigeos (`GET /geo/ubigeos`).
+      required: [ubigeoId, street]
+      properties:
+        ubigeoId:
+          type: string
+          description: >
+            Código INEI del DISTRITO de entrega (nivel `DISTRICT` del maestro
+            de ubigeos) — un id de departamento o provincia, o un código que
+            NO existe en el maestro (ej. "999999"), responde `422`.
+          example: "150141"
+        street:
+          type: string
+          description: Calle/avenida, número y unidad (depto, oficina).
+          example: "Av. Primavera 1234, Dpto 502"
+        reference:
+          type: string
+          description: Referencia para el courier.
+          example: "Frente al parque Voces por el Clima"
+        housingType:
+          type: string
+          description: Tipo de vivienda — orienta la entrega del courier.
+          enum: [CASA, DEPARTAMENTO, OFICINA, OTRO]
+          example: DEPARTAMENTO
+
+    Ubigeo:
+      type: object
+      description: >
+        Nodo del maestro geográfico de PLATAFORMA (jerarquía INEI:
+        departamento → provincia → distrito). Es dato semilla (seed)
+        compartido por todos los tenants — NINGÚN administrador lo edita.
+        El `id` ES el código INEI (id natural, sin prefijo propio).
+      required: [id, name, level]
+      properties:
+        id:
+          type: string
+          description: >
+            Código INEI — 2 dígitos departamento, 4 provincia, 6 distrito.
+          example: "150141"
+        name:
+          type: string
+          example: "Santiago de Surco"
+        level:
+          type: string
+          description: Nivel jerárquico del nodo.
+          enum: [DEPARTMENT, PROVINCE, DISTRICT]
+          example: DISTRICT
+        parentId:
+          type: string
+          nullable: true
+          description: >
+            Código INEI del nodo padre — `null` en los departamentos (raíz).
+          example: "1501"
+
+    UbigeoPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Ubigeo'
+        page:
+          type: integer
+          example: 0
+        size:
+          type: integer
+          example: 50
+        totalItems:
+          type: integer
+          example: 43
+        totalPages:
+          type: integer
+          example: 1
+
+    ReferralStatus:
+      type: string
+      description: |
+        Ciclo de vida del referido: `REGISTERED` → `CONTACTED` →
+        `CONVERTED` | `DISCARDED`.
+
+        **REQUIERE VALIDACIÓN de negocio**: el ciclo exacto de transiciones
+        (¿se admite `REGISTERED` → `CONVERTED` directo?) y si el referidor
+        gana puntos al convertir — si acredita, la regla vive en el **Core de
+        Puntos** (este servicio solo publicaría el evento de conversión).
+      enum:
+        - REGISTERED
+        - CONTACTED
+        - CONVERTED
+        - DISCARDED
+
+    ReferralCreate:
+      type: object
+      description: >
+        Datos del referido. Debe llegar al menos uno de `email` o `phone`
+        (faltar ambos responde `422`).
+      required: [name]
+      properties:
+        name:
+          type: string
+          description: Nombre completo del referido.
+          example: "Jorge Salcedo"
+        email:
+          type: string
+          format: email
+          example: "jorge.salcedo@example.com"
+        phone:
+          type: string
+          example: "+51998877665"
+        referrerId:
+          type: string
+          description: >
+            Participante que refiere — SOLO en el registro administrativo.
+            En la Web de Puntos el Gateway lo fuerza a partir del token del
+            participante autenticado y cualquier valor enviado se ignora.
+          example: "prt_8f2c1a"
+
+    Referral:
+      type: object
+      description: Un referido registrado en el programa.
+      required: [id, referrerId, name, status, createdAt]
+      properties:
+        id:
+          type: string
+          pattern: "^ref_[a-z0-9]+$"
+          example: "ref_7k2m9d"
+        referrerId:
+          type: string
+          description: Participante que hizo la recomendación.
+          example: "prt_8f2c1a"
+        name:
+          type: string
+          example: "Jorge Salcedo"
+        email:
+          type: string
+          format: email
+          example: "jorge.salcedo@example.com"
+        phone:
+          type: string
+          example: "+51998877665"
+        status:
+          $ref: '#/components/schemas/ReferralStatus'
+        note:
+          type: string
+          description: Última nota de gestión (auditoría).
+          example: "Contactado por teléfono; interesado en registrarse"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-08-18T10:15:00Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2026-08-20T16:40:00Z"
+
+    ReferralPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Referral'
+        page:
+          type: integer
+          example: 0
+        size:
+          type: integer
+          example: 20
+        totalItems:
+          type: integer
+          example: 57
+        totalPages:
+          type: integer
+          example: 3
+
+    SegmentStatus:
+      type: string
+      description: >
+        Un segmento NUNCA se borra: se archiva (`ARCHIVED`) y puede
+        reactivarse.
+      enum:
+        - ACTIVE
+        - ARCHIVED
+
+    FieldCriterion:
+      type: object
+      description: >
+        Condición sobre un campo dinámico del esquema de perfil (ADR-019).
+        El participante la cumple si su valor coincide con ALGUNO de `values`
+        (OR interno); entre criterios distintos aplica AND.
+      required: [fieldKey, values]
+      properties:
+        fieldKey:
+          type: string
+          description: >
+            Key del campo dinámico (`SELECT`, `MULTI_SELECT` o `BOOLEAN`
+            ACTIVE de algún esquema del programa). La regla de campo ACTIVE
+            se valida solo al ESCRIBIR el criteria: si el campo se archiva
+            DESPUÉS (vía `updateProfileSchema`), el criterio se sigue
+            evaluando sobre los valores almacenados en los perfiles — misma
+            lógica que los `customFields`. En `updateSegment`, reenviar sin
+            cambios un criterio ya almacenado cuyo campo pasó a `ARCHIVED`
+            no se rechaza; agregar un `fieldKey` ARCHIVED nuevo responde
+            `422`.
+          example: "zona_ventas"
+        values:
+          type: array
+          description: >
+            Valores aceptados (los `value` de las opciones del campo, ACTIVE
+            o ARCHIVED — las archivadas se admiten para poder segmentar
+            valores históricos). Un valor que no es opción del campo
+            responde `422` al escribir el criteria.
+          items:
+            type: string
+          example: ["lima_sur"]
+
+    SegmentCriteria:
+      type: object
+      description: >
+        Criterios de pertenencia del segmento — ALINEADO CON ADR-019: las
+        condiciones se definen sobre los campos DINÁMICOS del esquema de
+        perfil (`fieldCriteria`), NUNCA sobre el objeto legacy `Segmentation`
+        (deprecated). Todas las condiciones presentes aplican en AND; dentro
+        de cada condición, los valores listados aplican en OR. La membresía
+        se COMPUTA dinámicamente al evaluar — no hay carga de miembros por
+        Excel. Debe traer AL MENOS una condición (`catalogIds`, `companyIds`
+        o `fieldCriteria` con al menos un criterio): un criteria vacío `{}`
+        responde `422` — un segmento-todos es redundante, porque en el
+        targeting de banners/popups "sin segmento" ya significa todos.
+      properties:
+        catalogIds:
+          type: array
+          description: >
+            El participante debe estar asignado a ALGUNO de estos catálogos
+            (tiers).
+          items:
+            type: string
+          example: ["cat_el-tornillo_premium"]
+        companyIds:
+          type: array
+          description: >
+            El participante debe pertenecer a ALGUNA de estas empresas
+            (membresía ADR-005).
+          items:
+            type: string
+          example: ["emp_andina"]
+        fieldCriteria:
+          type: array
+          description: Condiciones sobre campos dinámicos del perfil, en AND.
+          items:
+            $ref: '#/components/schemas/FieldCriterion'
+
+    SegmentInput:
+      type: object
+      description: Cuerpo de creación/actualización de un segmento.
+      required: [name, criteria]
+      properties:
+        name:
+          type: string
+          description: Nombre único dentro del programa.
+          example: "Vendedores Lima Sur tier premium"
+        description:
+          type: string
+          example: "Vendedores de la zona Lima Sur asignados al tier premium"
+        criteria:
+          $ref: '#/components/schemas/SegmentCriteria'
+
+    Segment:
+      type: object
+      description: >
+        Segmento de participantes para targeting (banners/popups del Core de
+        Catálogo lo referencian por id).
+      required: [id, name, criteria, status, createdAt]
+      properties:
+        id:
+          type: string
+          pattern: "^seg_[a-z0-9_-]+$"
+          example: "seg_vendedores_lima_sur"
+        name:
+          type: string
+          example: "Vendedores Lima Sur tier premium"
+        description:
+          type: string
+          example: "Vendedores de la zona Lima Sur asignados al tier premium"
+        criteria:
+          $ref: '#/components/schemas/SegmentCriteria'
+        memberCount:
+          type: integer
+          readOnly: true
+          description: >
+            Cantidad APROXIMADA de miembros — se recalcula periódicamente,
+            no en cada lectura. La membresía exacta de hoy se consulta con
+            `listSegmentMembers`.
+          example: 148
+        status:
+          $ref: '#/components/schemas/SegmentStatus'
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-08-18T11:00:00Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2026-08-20T09:30:00Z"
+
+    SegmentPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Segment'
+        page:
+          type: integer
+          example: 0
+        size:
+          type: integer
+          example: 20
+        totalItems:
+          type: integer
+          example: 6
+        totalPages:
+          type: integer
+          example: 1

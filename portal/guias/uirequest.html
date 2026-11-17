@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Autenticación y UIRequest</title>
+<link rel="stylesheet" href="_estilo.css">
+<style>
+  /* Modal de detalle por paso */
+  .modal-overlay {
+    position: fixed; inset: 0; background: rgba(15, 18, 25, .45);
+    display: none; align-items: center; justify-content: center; z-index: 50;
+    padding: 24px;
+  }
+  .modal-overlay.open { display: flex; }
+  .modal {
+    background: #fff; border-radius: 14px; max-width: 520px; width: 100%;
+    padding: 22px 26px 24px; box-shadow: 0 20px 60px rgba(0,0,0,.25);
+  }
+  .modal .step { font-size: 11px; font-weight: 700; letter-spacing: .08em;
+    text-transform: uppercase; color: var(--accent); margin-bottom: 6px; }
+  .modal h3 { font-size: 17px; margin: 0 0 10px; }
+  .modal .body { font-size: 14px; line-height: 1.65; color: var(--text); }
+  .modal .body code { font-size: 12.5px; }
+  .modal .close {
+    float: right; border: none; background: none; font-size: 20px;
+    color: var(--text-dim); cursor: pointer; line-height: 1; padding: 2px 6px;
+    border-radius: 6px;
+  }
+  .modal .close:hover { background: var(--code-bg); }
+  .hint { font-size: 13px; color: var(--text-dim); margin: -14px 0 18px; }
+  .hint .i-badge {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 16px; height: 16px; border-radius: 50%; background: var(--accent);
+    color: #fff; font-size: 11px; font-weight: 700; font-style: normal;
+    vertical-align: -2px;
+  }
+</style>
+</head>
+<body>
+<article>
+  <div class="eyebrow">Guía · Plataforma de Puntos</div>
+  <h1>Autenticación y el <code>UIRequest</code></h1>
+  <p class="lead">El flujo completo desde el login del participante hasta la consulta
+  de saldo, y cómo el Gateway fabrica y firma el contexto de tenant
+  (<code>X-UIRequest</code>) que todas las APIs internas exigen.</p>
+
+  <h2>Qué es el <code>UIRequest</code></h2>
+  <p>Es el contexto <code>tenant → programa → catálogo</code> de cada request.
+  <strong>No es una API ni lo envía el frontend</strong>: el Gateway lo fabrica en cada
+  request y lo firma con su propia llave, y los Cores solo aceptan requests cuyo
+  <code>X-UIRequest</code> tenga firma válida. Por eso ningún endpoint recibe
+  <code>programId</code> como parámetro libre — si lo hiciera, un llamador podría
+  consultar datos de otro programa cambiando el id (<em>tenant spoofing</em>).</p>
+
+  <pre><code>UIRequest = {
+  tenantId:  "el-tornillo",          // cliente
+  programId: "prg_el-tornillo",      // programa dentro del cliente
+  catalogId: "cat_el-tornillo_main"  // catálogo activo
+}</code></pre>
+
+  <h2>El flujo, de punta a punta</h2>
+  <p class="hint">Haz clic en los pasos marcados con <span class="i-badge">i</span> para
+  ver el detalle técnico de cada transición.</p>
+
+  <div class="mermaid-wrap">
+  <pre class="mermaid">
+sequenceDiagram
+    autonumber
+    actor U as Participante
+    participant W as Web de Puntos
+    participant GW as API Gateway
+    participant KC as Keycloak
+    participant PRG as Core de Programa
+    participant PM as Core de Participantes
+    participant CP as Core de Puntos
+
+    rect rgb(240, 246, 255)
+    Note over U,PRG: Login
+    U->>W: Ingresa documento y contraseña
+    W->>GW: Inicia sesión
+    GW->>PRG: Identifica el programa del dominio
+    PRG-->>GW: Programa identificado
+    GW->>KC: Canjea credenciales
+    KC-->>GW: Solicita OTP (opcional)
+    U->>W: Ingresa el código recibido
+    GW->>KC: Completa el login
+    KC-->>GW: Entrega los tokens
+    W-->>U: Sesión iniciada
+    end
+
+    U->>W: Clic en "ver mi saldo"
+    W->>GW: Pide el saldo
+    GW->>PRG: Identifica el programa del dominio
+    PRG-->>GW: Programa identificado
+    GW->>PM: Verifica la membresía
+    PM-->>GW: Membresía confirmada
+    Note over GW: Fabrica y firma el UIRequest
+    GW->>CP: Consulta el saldo
+    CP-->>GW: Devuelve el saldo
+    W-->>U: Muestra el saldo
+
+    rect rgb(255, 235, 235)
+    Note over U,CP: Spoofing: usuario del tenant A entra por dominio del tenant B
+    U->>GW: Entra por el dominio de otro cliente
+    GW->>PM: ¿Es miembro del programa B?
+    PM-->>GW: No es miembro
+    GW-->>U: Acceso denegado (403)
+    end
+  </pre>
+  </div>
+
+  <h2>¿Y no se puede suplantar el dominio? — defensa en profundidad</h2>
+  <p>La resolución <code>GET http://core-programa.internal/api/v1/domains/{domain}/program</code>
+  ya es <strong>back-to-back</strong>: vive en la VPC privada, sin DNS público, y solo el
+  Gateway puede llamarla (mTLS). El riesgo real no es invocar el endpoint sino
+  <strong>envenenar el input</strong> — y para eso hay 5 capas, cada una suficiente por sí sola:</p>
+  <table>
+    <tr><th>#</th><th>Capa</th><th>Qué bloquea</th></tr>
+    <tr><td>1</td><td><strong>Routing TLS/SNI, no el header <code>Host</code></strong> — el Gateway toma el dominio del listener por el que el request entró físicamente, nunca del header <code>Host</code> crudo (que cualquier <code>curl -H "Host: otro.com"</code> puede falsificar). Un <code>Host</code> hacia un dominio no registrado muere en el borde (<code>421</code>).</td><td>Suplantación del dominio</td></tr>
+    <tr><td>2</td><td><strong>Registro controlado de dominios</strong> — solo existen dominios provisionados por el Core de Programa (subdominios de la plataforma, o dominio propio con verificación DNS). Nadie puede "apuntar" un dominio ajeno sin controlar su DNS y obtener certificado TLS.</td><td>Dominios falsos</td></tr>
+    <tr><td>3</td><td><strong>Validación estricta del input, en dos capas</strong> — el Gateway normaliza y valida el hostname (RFC 1123: minúsculas, sin <code>/</code>, <code>%</code>, puertos, esquemas) antes de componer la URL; y el contrato del Core de Programa re-valida con un <code>pattern</code> que responde <code>400</code> a cualquier cosa que no sea un hostname puro.</td><td>Payloads / path traversal en <code>{domain}</code></td></tr>
+    <tr><td>4</td><td><strong>Autorización por identidad de servicio</strong> — el endpoint solo acepta la identidad mTLS + JWT interno del Gateway (allowlist por identidad, no solo "estar en la red"). Otro servicio comprometido dentro de la VPC tampoco puede invocarlo.</td><td>Movimiento lateral interno</td></tr>
+    <tr><td>5</td><td><strong>El cruce de membresía como red final</strong> — aunque todo lo anterior fallara, resolver un programa ajeno no da acceso a nada: el Gateway aún exige que exista el perfil <code>(identidad, programId)</code>, y sin membresía la respuesta es <code>403</code> (el bloque rojo del diagrama).</td><td>Acceso a datos de otro tenant</td></tr>
+  </table>
+  <div class="callout">
+    <strong>Principio de diseño:</strong> ninguna capa asume que la anterior funcionó.
+    El dominio jamás es un dato "confiable porque lo mandó el frontend" — es un dato
+    <em>verificado por infraestructura</em> (TLS/SNI) y <em>re-validado por contrato</em> en cada salto.
+  </div>
+
+  <h2>Cómo se autentica cada consumidor</h2>
+  <table>
+    <tr><th>Consumidor</th><th>Mecanismo</th></tr>
+    <tr><td>Participante (Web de Puntos / Web SaaS)</td><td>Formulario propio de la web (documento + contraseña + OTP opcional por correo); el BFF canjea credenciales contra Keycloak vía Direct Access Grant — <strong>el participante nunca ve una pantalla de Keycloak</strong></td></tr>
+    <tr><td>Administrador (cualquier admin de la plataforma)</td><td>Authorization Code + federación con <strong>Microsoft Entra ID</strong> — todos los admins entran con su cuenta corporativa Microsoft, sin credenciales locales</td></tr>
+    <tr><td>Cliente externo / integración</td><td><code>client_credentials</code> con scopes explícitos, solo contra el Gateway</td></tr>
+    <tr><td>Servicio → servicio</td><td>mTLS (certificados) + JWT interno propagado por el Gateway</td></tr>
+  </table>
+
+  <h2>Headers que exige toda API interna</h2>
+  <table>
+    <tr><th>Header</th><th>Quién lo pone</th><th>Qué es</th></tr>
+    <tr><td><code>Authorization</code></td><td>El consumidor</td><td>Bearer de Keycloak (usuario o servicio)</td></tr>
+    <tr><td><code>X-UIRequest</code></td><td><strong>Solo el Gateway</strong></td><td>Contexto de tenant firmado — nunca proviene del frontend</td></tr>
+    <tr><td><code>X-Correlation-Id</code></td><td>Gateway (o propagado)</td><td>Trazabilidad end-to-end (OpenTelemetry)</td></tr>
+    <tr><td><code>Idempotency-Key</code></td><td>El consumidor</td><td>Solo en operaciones de creación — evita dobles débitos/altas ante reintentos</td></tr>
+  </table>
+
+  <div class="callout">
+    <strong>Spec formal del <code>X-UIRequest</code>:</strong> ya está definido en el
+    contrato del <strong>Gateway · API externa</strong> (schema <code>UIRequestClaims</code>):
+    JWT firmado ES256 con la llave del Gateway, TTL 60 segundos, <code>jti</code> único
+    por request (anti-replay), <code>aud</code> restringido al Core destino, y claims
+    <code>tenantId / programId / catalogId / participantId / channel</code>.
+  </div>
+</article>
+
+<div class="modal-overlay" id="overlay">
+  <div class="modal" role="dialog" aria-modal="true">
+    <button class="close" id="modal-close" aria-label="Cerrar">×</button>
+    <div class="step" id="modal-step"></div>
+    <h3 id="modal-title"></h3>
+    <div class="body" id="modal-body"></div>
+  </div>
+</div>
+
+<script src="../assets/mermaid.min.js"></script>
+<script>
+// ── Detalle técnico de cada transición (se abre en el modal) ──
+const DETAILS = {
+  "Ingresa documento y contraseña": "El participante escribe su tipo y número de documento más su contraseña en el <strong>formulario propio de la web del programa</strong>. Este formulario pertenece a la plataforma: el participante <em>nunca</em> ve una pantalla de Keycloak. El documento es su identificador natural, porque en Keycloak el username es <code>tipoDocumento|numeroDocumento</code>, una identidad única por persona sin importar en cuántos programas participe.",
+  "Inicia sesión": "La web envía las credenciales al <strong>BFF</strong> (backend-for-frontend) por HTTPS. El BFF es el único componente que habla con Keycloak: la contraseña nunca se guarda en el navegador ni viaja a los Cores. La web solo espera de vuelta una sesión ya establecida o, si el programa lo exige, un reto de OTP.",
+  "Canjea credenciales": "El BFF ejecuta un <strong>Direct Access Grant</strong> contra Keycloak (<code>grant_type=password</code>), enviando como username <code>tipoDocumento|numeroDocumento</code> y la contraseña del participante. Este flujo permite login con formulario propio sin redirecciones al navegador. Keycloak valida la identidad y decide si responde con tokens directamente o dispara el challenge de OTP.",
+  "Solicita OTP (opcional)": "Si el programa tiene OTP habilitado, un <strong>Authenticator SPI custom</strong> dentro de Keycloak intercepta el Direct Grant y responde con un challenge en lugar de tokens. Ese Authenticator genera un código de <strong>6 dígitos</strong> (TTL ~5 minutos, un solo uso, intentos limitados) y lo envía al correo del participante a través del <em>proveedor de correo transaccional de la plataforma</em>.",
+  "Ingresa el código recibido": "El participante copia el código de 6 dígitos que recibió por correo y lo escribe en el formulario de la web del programa, siempre en la <strong>UI propia de la plataforma</strong> (nunca en una pantalla de Keycloak). La web reenvía el código al BFF junto con la referencia del challenge pendiente.",
+  "Completa el login": "El BFF repite la llamada de Direct Access Grant a Keycloak, esta vez adjuntando el <strong>código OTP</strong> para resolver el challenge del Authenticator SPI. Keycloak verifica que el código coincida, no esté vencido (~5 min) y no se haya usado antes; si los intentos fallidos superan el límite, el challenge se invalida y hay que reiniciar el login.",
+  "Entrega los tokens": "Keycloak responde al BFF con un <strong>access token</strong> de vida corta (~5-15 minutos) y un <strong>refresh token rotativo</strong>. Este par de tokens es la credencial que autenticará toda la cadena posterior: web → API Gateway → Cores. La rotación del refresh limita el daño si alguno se filtra.",
+  "Sesión iniciada": "El BFF guarda el <strong>refresh token en una cookie httpOnly</strong> (inaccesible para JavaScript, lo que neutraliza el robo por XSS) y le entrega a la web el access token para las llamadas a la API. Cuando el access token expira, el BFF usa la cookie para renovarlo de forma transparente. Para el participante, la sesión simplemente \"quedó iniciada\".",
+  "Pide el saldo": "La web llama al <strong>API Gateway</strong> pidiendo el saldo de puntos, con el access token de Keycloak en el header <code>Authorization: Bearer</code>. La web no sabe nada de tenants ni programas: solo conoce su propio dominio. Todo el contexto multi-tenant lo fabricará el Gateway en los pasos siguientes.",
+  "Identifica el programa del dominio": "El Gateway llama al <strong>Core de Programa</strong>: <code>GET http://core-programa.internal/api/v1/domains/{domain}/program</code>, usando el dominio por el que entró el request. Esta llamada se ejecuta en <strong>cada request entrante</strong> — incluido el login — porque es la <em>única fuente de verdad</em> de \"este dominio pertenece a este programa\". Nunca se confía en un tenant declarado por el cliente: el dominio de entrada es el que manda.",
+  "Programa identificado": "El Core de Programa responde con el <code>programId</code>, el <code>tenantId</code> y el <code>catalogId</code> asociados al dominio, junto con el estado del programa. Si el programa está <strong>SUSPENDED</strong>, el Gateway rechaza el request aquí mismo, en el borde: ninguna llamada suspendida llega jamás a un Core.",
+  "Verifica la membresía": "El Gateway hace una <strong>consulta interna por mTLS al Core de Participantes</strong> para verificar que la persona del token realmente pertenece a este programa. La búsqueda usa la llave del perfil: <code>(tipoDocumento, numeroDocumento, programId)</code>. Recuerda el modelo: la identidad en Keycloak es única por persona, pero el <em>perfil</em> es por programa — tener un Bearer válido no implica ser miembro del programa de este dominio.",
+  "Membresía confirmada": "El Core de Participantes confirma que existe un perfil activo para <code>(tipoDocumento, numeroDocumento, programId)</code>. Con esto, el Gateway ya cruzó las dos piezas: identidad autenticada (token de Keycloak) + pertenencia al programa del dominio (perfil). Recién ahora tiene permitido fabricar el contexto de tenant.",
+  "Fabrica y firma el UIRequest": "El Gateway construye un <strong>JWT interno</strong> con <code>{tenantId, programId, catalogId}</code> y lo firma con la <strong>llave propia del Gateway</strong> (no la de Keycloak): así los Cores distinguen un contexto fabricado por el Gateway de cualquier cosa que un cliente pudiera inventar. Viaja en el header <code>X-UIRequest</code> sobre canales mTLS. <em>El formato formal está pendiente de definirse en el contrato del Gateway (Sprint 4).</em>",
+  "Consulta el saldo": "El Gateway llama al <strong>Core de Puntos</strong>: <code>GET http://core-puntos.internal/api/v1/points/balance</code>, enviando el Bearer de Keycloak y el header <code>X-UIRequest</code> por mTLS. El Core valida la firma del <code>X-UIRequest</code> con la llave pública del Gateway y <strong>filtra toda la consulta por <code>programId</code></strong>: un participante en varios programas tiene saldos separados y solo ve el del programa de este dominio.",
+  "Devuelve el saldo": "El Core de Puntos responde el saldo del participante <em>en ese programa</em> y el Gateway lo reenvía a la web, que lo muestra en pantalla. Nota que la web nunca vio <code>tenantId</code> ni <code>programId</code>: todo el contexto multi-tenant vivió entre el Gateway y los Cores, firmado y por mTLS.",
+  "Entra por el dominio de otro cliente": "Escenario de ataque (<em>tenant spoofing</em>): un usuario con un <strong>Bearer válido</strong> obtenido en el programa del tenant A toma ese mismo token y llama a la API entrando por el dominio del tenant B. El token es auténtico — Keycloak lo firmó — así que la autenticación pura no lo detiene. La defensa está en que el Gateway resuelve el tenant por el <strong>dominio de entrada</strong>, nunca por lo que declare el cliente.",
+  "¿Es miembro del programa B?": "El Gateway repite su rutina de siempre: resuelve el dominio con <code>GET http://core-programa.internal/api/v1/domains/{domain}/program</code> — que ahora devuelve el <strong>programa B</strong> — y hace la consulta interna por mTLS al Core de Participantes buscando el perfil <code>(tipoDocumento, numeroDocumento, programId_B)</code>. Como la persona solo se registró en el programa A, ese perfil <strong>no existe</strong>.",
+  "Acceso denegado (403)": "El cruce de membresía falla y el Gateway responde <strong>403 Forbidden</strong> en el borde: el request <em>nunca llega a un Core</em> y jamás se fabrica un <code>X-UIRequest</code> para ese contexto. Por diseño, un token válido de un tenant no sirve para leer datos de otro; y si el programa del dominio está <strong>SUSPENDED</strong>, el rechazo ocurre incluso antes, en la resolución del dominio."
+};
+
+const overlay = document.getElementById('overlay');
+const mStep = document.getElementById('modal-step');
+const mTitle = document.getElementById('modal-title');
+const mBody = document.getElementById('modal-body');
+
+function openModal(step, label) {
+  mStep.textContent = step ? `Paso ${step}` : 'Detalle';
+  mTitle.textContent = label;
+  mBody.innerHTML = DETAILS[label];
+  overlay.classList.add('open');
+}
+overlay.addEventListener('click', e => { if (e.target === overlay) overlay.classList.remove('open'); });
+document.getElementById('modal-close').addEventListener('click', () => overlay.classList.remove('open'));
+document.addEventListener('keydown', e => { if (e.key === 'Escape') overlay.classList.remove('open'); });
+
+// ── Render + decoración: agrega el ⓘ clickeable a cada transición con detalle ──
+mermaid.initialize({ startOnLoad: false, theme: 'neutral' });
+mermaid.run({ querySelector: '.mermaid' }).then(() => {
+  const svg = document.querySelector('.mermaid svg');
+  if (!svg) return;
+  let seq = 0;
+  svg.querySelectorAll('text.messageText, .noteText').forEach(t => {
+    const label = t.textContent.trim();
+    if (t.classList.contains('messageText')) seq += 1;
+    if (!DETAILS[label]) return;
+    const step = t.classList.contains('messageText') ? seq : null;
+    const tspan = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
+    tspan.textContent = '  ⓘ';
+    tspan.setAttribute('fill', '#186faf');
+    tspan.setAttribute('font-weight', '700');
+    t.appendChild(tspan);
+    t.style.cursor = 'pointer';
+    t.addEventListener('click', () => openModal(step, label));
+  });
+});
+</script>
+</body>
+</html>

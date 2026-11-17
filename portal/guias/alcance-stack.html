@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Alcance y stack tecnológico</title>
+<link rel="stylesheet" href="_estilo.css">
+</head>
+<body>
+<article>
+  <div class="eyebrow">Guía · Plataforma de Puntos</div>
+  <h1>Alcance de las APIs y stack tecnológico</h1>
+  <p class="lead">Qué cubre cada API de la plataforma, con qué tecnología se construye,
+  y cómo funciona el flujo Contract-First que gobierna este portal.</p>
+
+  <h2>Las APIs de la plataforma</h2>
+  <table>
+    <tr><th>API</th><th>Dueña de…</th><th>Estado del contrato</th></tr>
+    <tr>
+      <td><strong>Core de Puntos</strong></td>
+      <td>Saldo, movimientos, canje/débito, acumulación (individual y masiva). Publica los eventos <code>points.redeemed.v1</code> y <code>points.accrued.v1</code>.</td>
+      <td>v0.1.0 · borrador en revisión</td>
+    </tr>
+    <tr>
+      <td><strong>Core de Participantes</strong></td>
+      <td>Registro y perfil de negocio del participante, Empresas (agrupación N:M de participantes) y membresías. Único lugar donde se registra un participante.</td>
+      <td>v0.1.0 · borrador en revisión</td>
+    </tr>
+    <tr>
+      <td><strong>Core de Programa</strong></td>
+      <td>Registro de programas/tenants, dominios, Empresas (registro único), settings clave/valor tipadas. Fuente de verdad del <code>UIRequest</code>.</td>
+      <td>v0.1.0 · borrador en revisión</td>
+    </tr>
+    <tr>
+      <td><strong>Core de Catálogo</strong></td>
+      <td>Catálogos como <strong>tiers personalizables</strong> (branding, módulos, banners, FAQs/TyC, mailings — ADR-018) + categorías, productos y disponibilidad/stock, con lectura cacheada en Redis.</td>
+      <td>v0.1.0 · borrador en revisión</td>
+    </tr>
+    <tr>
+      <td><strong>Gateway · API externa</strong></td>
+      <td>Única superficie pública: resuelve/firma el <code>UIRequest</code> (spec formal en su schema <code>UIRequestClaims</code>) y expone la API para clientes externos — identificación de participantes por documento, cada client vinculado a UN programa.</td>
+      <td>v0.1.0 · borrador en revisión</td>
+    </tr>
+  </table>
+
+  <div class="callout">
+    <strong>Regla de red:</strong> ninguna de estas APIs, salvo el Gateway, tiene IP/DNS
+    pública. Viven en una VPC privada y solo se alcanzan a través del Gateway, con
+    <strong>mTLS</strong> servicio-a-servicio. Los <code>servers</code> de cada contrato
+    (<code>*.internal</code>) lo reflejan.
+  </div>
+
+  <h2>Stack tecnológico</h2>
+  <table>
+    <tr><th>Capa</th><th>Tecnología</th><th>Rol</th></tr>
+    <tr><td>Servicios (Cores)</td><td><strong>Quarkus</strong> (Java)</td><td>Implementación de cada Core; los stubs JAX-RS se generan desde el contrato con <code>openapi-generator</code></td></tr>
+    <tr><td>Contratos</td><td><strong>OpenAPI 3.0</strong> · Contract-First</td><td>El contrato se escribe y aprueba antes del código; es la especificación del desarrollador</td></tr>
+    <tr><td>Identidad</td><td><strong>Keycloak</strong></td><td>Credenciales y tokens. Participantes: login sin redirección (Direct Access Grant vía BFF) + OTP opcional por correo. Administradores: Authorization Code + federación con Microsoft Entra ID (cuenta corporativa Microsoft, todos los admins)</td></tr>
+    <tr><td>Base de datos</td><td><strong>PostgreSQL</strong></td><td>Persistencia de todos los Cores (compartida durante la migración desde el monolito)</td></tr>
+    <tr><td>Caché</td><td><strong>Redis</strong></td><td>Lectura de catálogo por tenant, paginada y versionada (solo Core de Catálogo)</td></tr>
+    <tr><td>Eventos</td><td><strong>Kafka</strong></td><td>Efectos asíncronos: mailing, Netsuite, provisión de programas, creación de cuenta de puntos</td></tr>
+    <tr><td>Observabilidad</td><td><strong>OpenTelemetry</strong></td><td>Tracing distribuido end-to-end; el <code>X-Correlation-Id</code> viaja en cada request y mensaje Kafka</td></tr>
+    <tr><td>Documentación</td><td><strong>Redocly CLI</strong></td><td>Lint del contrato (style guide) + generación de este portal</td></tr>
+  </table>
+
+  <h2>El flujo Contract-First</h2>
+  <ol>
+    <li><strong>Diseñar el contrato</strong> — el <code>openapi.yaml</code> se escribe a mano en <code>platform-contracts/apis/{api}/vX.Y.Z/</code>, antes de cualquier código.</li>
+    <li><strong>Lint + revisión</strong> — <code>redocly lint</code> valida contra el style guide en cada PR; revisión humana de diseño.</li>
+    <li><strong>Generar stubs</strong> — <code>openapi-generator</code> produce las interfaces JAX-RS y DTOs que el desarrollador implementa. No se puede crear un endpoint que no esté en el contrato.</li>
+    <li><strong>Implementar y validar</strong> — el build falla si el código no satisface la interfaz; contract tests comparan el comportamiento real contra el schema.</li>
+    <li><strong>Publicar</strong> — <code>build-portal.sh</code> regenera este portal desde los contratos aprobados. Lo que ves aquí es exactamente lo que se diseñó, nunca una reconstrucción desde el código.</li>
+  </ol>
+
+  <div class="callout">
+    <strong>El contrato manda:</strong> si el código diverge del contrato, se corrige el
+    código. Un contrato nunca se edita retroactivamente para "que coincida con lo que
+    el código ya hace".
+  </div>
+</article>
+</body>
+</html>
