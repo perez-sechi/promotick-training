@@ -6,7 +6,7 @@
 la raíz del repositorio; `…/puntos/` es `cores/core-puntos/src/main/java/com/promotick/plataforma/puntos/`.
 
 **Qué cubre:** la operación `createAccrual` (`POST /api/v1/points/accruals`) de
-`contratos/apis/core-puntos/v0.1.0/openapi.yaml`. `createExternalAccrual` (api-gateway) aparece sólo como el origen
+`apis/core-puntos/v0.1.0/openapi.yaml`. `createExternalAccrual` (api-gateway) aparece sólo como el origen
 del canal `API_EXTERNA` (PLAT-19).
 
 **Prioridad de fuentes** (épica, «Fuentes»): las ADR, después el contrato y la guía de estilo, después las guías del
@@ -31,7 +31,7 @@ portal y, al final, la aplicación de referencia. Si Bim pide algo distinto, es 
 | R11 | **Nada a medias.** Un error interno responde 500: sin movimiento, sin cambio de saldo, sin evento y sin gastar la clave | `components.responses.InternalError`; ADR-003 | CA-18 |
 | R12 | **Concurrencia.** Dos acreditaciones simultáneas del mismo participante cuentan las dos, sin perder ninguna; la misma clave a la vez crea un solo movimiento | ADR-003; T-03 | CA-20 |
 | R13 | **Reloj.** «Ahora» sale del `Clock` inyectado: `createdAt` y la caducidad del `X-UIRequest` | `cores/CLAUDE.md` «Reglas» | CA-01, CA-15 |
-| R14 | **Contrato.** Toda respuesta, de éxito o de error, cumple el schema del contrato (contract test) | T-06; `contratos/docs/contract-testing.md` «Red 2» | Todos |
+| R14 | **Contrato.** Toda respuesta, de éxito o de error, cumple el schema del contrato (contract test) | T-06; `docs/contract-testing.md` «Red 2» | Todos |
 
 ---
 

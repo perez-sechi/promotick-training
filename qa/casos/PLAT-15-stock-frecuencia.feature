@@ -2,9 +2,9 @@
 #
 # PLAT-15 · Controlar el stock y la frecuencia de canje de un beneficio
 # Fuente: docs/alcance/PLAT-15-stock-frecuencia.md y docs/specs/stock-frecuencia/spec.md.
-# Contrato: contratos/apis/core-catalogo/v0.1.0/openapi.yaml, tag availability.
+# Contrato: apis/core-catalogo/v0.1.0/openapi.yaml, tag availability.
 # Datos: todos sintéticos, en qa/casos/PLAT-15-stock-frecuencia.md («Datos sintéticos»).
-# Canales según la matriz del Gateway (contratos/gen-gateway-rutas.py): getAvailability WEB/ADMIN,
+# Canales según la matriz del Gateway (gen-gateway-rutas.py): getAvailability WEB/ADMIN,
 # updateStock ADMIN, decrementStock y restoreStock sólo servicio (el Gateway no los enruta).
 # @duda = depende de una pregunta abierta del alcance (§8); el comentario dice cuál.
 

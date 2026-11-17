@@ -8,7 +8,7 @@
 > petición** para **dirigirla a su tenant y firmar su `X-UIRequest` sin fiarme de nada que mande el navegador**.
 
 Historia de arranque (★) de la célula 1, en `core-programa`. Operación del contrato: `getProgramByDomain`
-(`GET /api/v1/domains/{domain}/program`, `contratos/apis/core-programa/v0.1.0/openapi.yaml`). La IA redacta este
+(`GET /api/v1/domains/{domain}/program`, `apis/core-programa/v0.1.0/openapi.yaml`). La IA redacta este
 alcance y una persona lo revisa y aprueba (`base/CLAUDE.md`).
 
 ---
@@ -35,7 +35,7 @@ _Lo escribe: Jefe de proyecto · Lo usa: Desarrollo · QA_
 - Dominio propio del cliente frente a subdominio de Promotick y su verificación DNS (pendiente en ADR-012).
 - Lo que hace el Gateway: routing TLS/SNI y el `421` a un `Host` no registrado, normalizar el hostname, rechazar un
   programa `SUSPENDED` en el borde, fabricar y firmar el `X-UIRequest`, y el cruce de membresía (capas 1, 3 del lado
-  del Gateway y 5 de `contratos/portal/guias/uirequest.html`). Su tecnología es ADR-016, pendiente.
+  del Gateway y 5 de `portal/guias/uirequest.html`). Su tecnología es ADR-016, pendiente.
 - El mTLS entre servicios (ADR-013, pendiente): el Core comprueba el JWT de servicio, no el certificado (S-06).
 - Cachés del lado del Gateway o en Redis.
 - El resto de operaciones de `core-programa` (`getProgram`, banners, empresas, analítica…).
@@ -89,7 +89,7 @@ de la especificación (P-03); `…/` es `https://apis.promotick.com/problems/`.
 
 _Lo escribe: QA · Lo usa: Desarrollo · QA_
 
-**Reglas** (de `contratos/apis/core-programa/v0.1.0/openapi.yaml` · `getProgramByDomain`, salvo que se diga otra
+**Reglas** (de `apis/core-programa/v0.1.0/openapi.yaml` · `getProgramByDomain`, salvo que se diga otra
 fuente):
 - La única entrada es `{domain}`: «Al ser un GET, no lleva cuerpo de request: la única entrada es la variable de path».
 - `{domain}`: `pattern` `^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$` y `maxLength`
@@ -100,7 +100,7 @@ fuente):
 - 404 «Ningún programa registrado para ese dominio» (capa 2 de `uirequest.html`).
 - Sólo la identidad de servicio del Gateway puede llamarla: «allowlist por identidad, no solo por red» (capa 4). El
   Gateway nunca la enruta a ningún consumidor: `("core-programa","domains")` y `getProgramByDomain` son `["SRV"]` en
-  `contratos/gen-gateway-rutas.py` (`TAG_RULES`, `OP_OVERRIDES`); `contratos/portal/guias/gateway-autorizacion.html`
+  `gen-gateway-rutas.py` (`TAG_RULES`, `OP_OVERRIDES`); `portal/guias/gateway-autorizacion.html`
   «Operaciones que el Gateway NUNCA expone»: único llamador, «el propio Gateway, al fabricar el UIRequest».
 - `X-Correlation-Id` obligatoria (`components.parameters.CorrelationId`); errores en RFC 9457 con `correlationId`
   (épica T-02, `API-STYLE-GUIDE.md` «Errores»). No hay `X-UIRequest` (S-05).
@@ -171,7 +171,7 @@ _Lo escribe: Cualquiera · Lo usa: Jefe de proyecto_
 |---|----------|-------------|--------------|-----------|
 | P-01 | ¿El dominio de un programa `DECOMMISSIONED` sigue resolviendo (200 con ese `status`) o responde 404? El enum lo admite en la respuesta, pero el contrato no lo dice. Bloquea CA-04 | Arquitectura | 2026-11-24 | — |
 | P-02 | Token de servicio del Gateway: ¿quién lo emite (Keycloak, según `uirequest.html`, o el Gateway, según `internalAuth`), con qué algoritmo y llave (¿JWKS?), qué claim identifica al Gateway, lleva `aud` y qué tolerancia de reloj se acepta? Bloquea CA-16 y CA-17 | Arquitectura | 2026-11-24 | — |
-| P-03 | ¿Se aprueban los `type` de D-04 y se documentan en el contrato con un PR a `contratos/`? Afecta a CA-05 y CA-08 a CA-19 | Arquitectura | 2026-11-24 | — |
+| P-03 | ¿Se aprueban los `type` de D-04 y se documentan en el contrato con un PR a `apis/core-programa/`? Afecta a CA-05 y CA-08 a CA-19 | Arquitectura | 2026-11-24 | — |
 | P-04 | Un path con segmentos de más o una barra codificada no llega a `{domain}`: ¿400 `invalid-domain` (D-03) o vale el 404 o 400 que dan el enrutado y el servidor? Bloquea CA-13 | Arquitectura | 2026-11-24 | — |
 | P-05 | ¿Coincidencia exacta y sin comodines (S-03)? ¿Resuelve el dominio de un programa en `PROVISIONING` o `FAILED`, o uno propio aún sin verificar (`DomainConfig.verified` = false, ADR-012)? Bloquea CA-06 | Arquitectura | 2026-11-24 | — |
 | P-06 | ¿Con qué dominio entran la web y la app de Bim? Bim conserva «mismas URL» (portada de la referencia) y el contrato da un dominio por programa (S-02) | Negocio | 2026-11-24 | — |
@@ -188,9 +188,9 @@ _Lo escribe: Quien los crea · Lo usa: Todos_
 | Documento | Enlace |
 |-----------|--------|
 | Épica | [`PLAT-1-epica.md`](PLAT-1-epica.md) |
-| Contrato | `contratos/apis/core-programa/v0.1.0/openapi.yaml` · `getProgramByDomain` |
-| ADR | `contratos/adrs/ADR-001.md`, `ADR-004.md`; afectan: `ADR-012.md`, `ADR-013.md`, `ADR-016.md` |
-| Guías del portal | `contratos/portal/guias/uirequest.html` (cinco capas), `gateway-autorizacion.html`, `convenciones.html` |
+| Contrato | `apis/core-programa/v0.1.0/openapi.yaml` · `getProgramByDomain` |
+| ADR | `adrs/ADR-001.md`, `ADR-004.md`; afectan: `ADR-012.md`, `ADR-013.md`, `ADR-016.md` |
+| Guías del portal | `portal/guias/uirequest.html` (cinco capas), `gateway-autorizacion.html`, `convenciones.html` |
 | Aplicación de referencia | `docs/referencia/bim-beneficios-arquitectura-v2.html` · «Alcance › Fuera de este sistema», «Contratos de integración» |
 | Especificación y plan | [`docs/specs/programa-por-dominio/spec.md`](../specs/programa-por-dominio/spec.md), [`plan.md`](../specs/programa-por-dominio/plan.md) |
 | Escenarios Gherkin | [`qa/casos/PLAT-2-programa-por-dominio.feature`](../../qa/casos/PLAT-2-programa-por-dominio.feature) |

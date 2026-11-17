@@ -68,7 +68,7 @@ D-08, D-10 a D-13. **Hecho cuando:** cada P tiene respuesta escrita en el alcanc
   - starters de web MVC, validación, Data JPA y pruebas; `h2` en `runtime`. Los nombres exactos de los starters en
     Boot 4.1: **a confirmar** con el `pom.xml` del backend de niveles;
   - `openapi-generator-maven-plugin` (**versión a confirmar**): `inputSpec`
-    `${project.basedir}/../../contratos/apis/core-programa/v0.1.0/openapi.yaml`, `generatorName` `spring`,
+    `${project.basedir}/../../apis/core-programa/v0.1.0/openapi.yaml`, `generatorName` `spring`,
     `apisToGenerate` `Domains` (D-13), `configOptions`: `interfaceOnly` `true`, `useTags` `true`,
     `useBeanValidation` `true`, `openApiNullable` `false`, `skipDefaultInterface` `true`, `useSpringBoot3` `true`
     (o la opción para Boot 4, **a confirmar**), `apiPackage` `com.promotick.plataforma.programa.api.generado`,
@@ -261,7 +261,7 @@ persona revisa y aprueba (`base/CLAUDE.md`).
 
 | Qué | Por qué |
 |---|---|
-| `contratos/` | Sólo cambia por su flujo de PR (`contratos/CLAUDE.md`). Si P-03 decide documentar los `type`, es otro PR. |
+| `apis/`, `adrs/` | Sólo cambia por su flujo de PR (`CLAUDE.md`). Si P-03 decide documentar los `type`, es otro PR. |
 | `Jenkinsfile`, `ci/`, `build.py`, `src/` | Un push a `main` despliega en DEV002 (`CLAUDE.md`). Los Cores no se despliegan. |
 | `base/` | Sólo por pull request (`base/CLAUDE.md`). |
 | `docs/referencia/` | El documento de Bim tal como llegó (`CLAUDE.md`). |

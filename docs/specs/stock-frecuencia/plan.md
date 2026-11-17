@@ -77,7 +77,7 @@ Los ficheros ya están escritos: `qa/casos/PLAT-15-stock-frecuencia.md` y `.feat
   `com.nimbusds:nimbus-jose-jwt` (versión a confirmar) para ES256; en test, `com.atlassian.oai:swagger-request-validator-mockmvc`
   (versión a confirmar).
 - `openapi-generator-maven-plugin` (versión a confirmar, con soporte de Spring Boot 4 y Jackson 3):
-  - `inputSpec` = `${project.basedir}/../../contratos/apis/core-catalogo/v0.1.0/openapi.yaml`; generador `spring`.
+  - `inputSpec` = `${project.basedir}/../../apis/core-catalogo/v0.1.0/openapi.yaml`; generador `spring`.
   - `apiPackage` `com.promotick.plataforma.catalogo.contrato`, `modelPackage` `…contrato.modelo` (generado, en inglés).
   - **Sólo el tag `availability`** (D-10): `apisToGenerate` = `availability` y `modelsToGenerate` = `Availability,
     RedemptionLimit,ProductStatus,StockOperation,Reference,Problem` más el cuerpo en línea de `updateStock` (el
@@ -265,7 +265,7 @@ para `decrementStock` y `restoreStock` (D-07), sólo cuando P-08 diga qué dato 
 
 | Qué | Por qué |
 |---|---|
-| `contratos/` | Sólo cambia por PR con `contratos/.github/PULL_REQUEST_TEMPLATE.md` («Regla de oro» de `contract-testing.md`). Si un contract test falla, se corrige el código |
+| `apis/`, `adrs/` | Sólo cambia por PR con `.github/PULL_REQUEST_TEMPLATE.md` («Regla de oro» de `contract-testing.md`). Si un contract test falla, se corrige el código |
 | `Jenkinsfile`, `ci/`, `build.py`, `src/` | Zonas prohibidas: un push a `main` despliega en DEV002 (`CLAUDE.md`) |
 | `base/` | Sólo por pull request (`base/CLAUDE.md`) |
 | `docs/alcance/PLAT-1-epica.md`, `qa/casos/datos-sinteticos.md` | Comunes a la épica; los cambios que propone esta historia van a revisión (spec §5) |

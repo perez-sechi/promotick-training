@@ -3,9 +3,9 @@
 **Estado:** borrador. La IA separa la épica en historias y una persona las revisa y aprueba (`base/CLAUDE.md`).
 **Claves:** PLAT-1 (épica) y PLAT-2…PLAT-20 (historias) son **provisionales**; se sustituyen por las de Jira (P-E10).
 **Fuentes, por orden:**
-1. Las decisiones de arquitectura: `contratos/adrs/ADR-001.md` … `ADR-020.md`.
-2. Los contratos: `contratos/apis/{api}/v0.1.0/openapi.yaml`, `contratos/API-STYLE-GUIDE.md` y la matriz de canales
-   del Gateway (`contratos/gen-gateway-rutas.py`, `contratos/portal/guias/gateway-autorizacion.html`).
+1. Las decisiones de arquitectura: `adrs/ADR-001.md` … `ADR-020.md`.
+2. Los contratos: `apis/{api}/v0.1.0/openapi.yaml`, `API-STYLE-GUIDE.md` y la matriz de canales
+   del Gateway (`gen-gateway-rutas.py`, `portal/guias/gateway-autorizacion.html`).
 3. La aplicación cliente de referencia: `docs/referencia/bim-beneficios-arquitectura-v2.html` («Arquitectura de
    Bim Beneficios», 12/11/2026). Entre comillas angulares, la sección de la que sale cada cosa: «Alcance › Reglas del
    negocio», «Las apps por dentro», etc.
@@ -26,7 +26,7 @@
   conflicto (§5) y se resuelve con una ADR nueva, un cambio de contrato o con negocio. Nunca en silencio.
 - **Contract-first.** Una historia que cabe en un contrato existente se construye contra ese contrato. Una que no
   cabe empieza por una ADR «Pendiente — con propuesta» y un cambio de contrato revisado con la plantilla de PR
-  (`contratos/.github/PULL_REQUEST_TEMPLATE.md`), y sólo después se programa. Si los contratos se contradicen entre
+  (`.github/PULL_REQUEST_TEMPLATE.md`), y sólo después se programa. Si los contratos se contradicen entre
   sí (§6), no se elige en silencio: se pregunta.
 - **Stack de los Cores:** Spring Boot 4.1 sobre Java 25, la arquitectura del piloto (decisión del 17/11/2026). Los
   contratos dicen Quarkus: ver C-E01 y P-E01.
@@ -60,14 +60,14 @@
 
 | # | Requisito | De dónde sale |
 |---|---|---|
-| T-01 | Las operaciones con tenant exigen `Authorization` (Bearer), `X-UIRequest` y `X-Correlation-Id`. El `X-UIRequest` es un JWT ES256 firmado por el Gateway, con `aud` = el Core destino, TTL de 60 s y `jti` único (anti-replay); el Core no acepta un `programId` libre: el tenant sale de ahí. **Exentas por diseño:** `getProgramByDomain` y las operaciones de la Consola con scope de plataforma (core-programa). Otras operaciones no lo declaran sin estar exentas (I-02). Qué responde un `X-UIRequest` no válido no está escrito: las historias suponen 401 (P-E14) | `UIRequestClaims` (api-gateway), `contratos/portal/guias/uirequest.html`, `info` de core-programa, ADR-001 |
-| T-02 | Errores en RFC 9457 (`application/problem+json`) con `correlationId`; 422 para reglas de negocio, 409 para duplicados o una `Idempotency-Key` reutilizada con otro cuerpo. Los contratos casi nunca dan el `type` de cada error (I-09, P-E14) | `contratos/API-STYLE-GUIDE.md` «Errores» |
-| T-03 | Una creación con efecto económico o de alta exige `Idempotency-Key`: misma clave y mismo cuerpo → 200 con el resultado original; misma clave y otro cuerpo → 409. En las cargas por lote sólo están documentados el 202 y el 409. El ámbito y la retención de la clave no están escritos (P-E23) | `contratos/API-STYLE-GUIDE.md` «Idempotencia», `createBulkAccrual` |
-| T-04 | Listados con `page` desde 0 y `size` de 1 a 100 (20 por defecto); respuesta `items`, `page`, `size`, `totalItems`, `totalPages` | `contratos/API-STYLE-GUIDE.md` «Paginación» |
-| T-05 | Un recurso de otro tenant responde 403; uno que no existe dentro del tenant, 404. También es 403 un llamador sin permiso (scope, canal o identidad de servicio) | `contratos/portal/guias/convenciones.html` «Códigos HTTP» |
-| T-06 | El código implementa la interfaz generada desde el contrato y un contract test valida las respuestas contra el schema; si divergen, se corrige el código | `contratos/docs/contract-testing.md`, `contratos/README.md` |
+| T-01 | Las operaciones con tenant exigen `Authorization` (Bearer), `X-UIRequest` y `X-Correlation-Id`. El `X-UIRequest` es un JWT ES256 firmado por el Gateway, con `aud` = el Core destino, TTL de 60 s y `jti` único (anti-replay); el Core no acepta un `programId` libre: el tenant sale de ahí. **Exentas por diseño:** `getProgramByDomain` y las operaciones de la Consola con scope de plataforma (core-programa). Otras operaciones no lo declaran sin estar exentas (I-02). Qué responde un `X-UIRequest` no válido no está escrito: las historias suponen 401 (P-E14) | `UIRequestClaims` (api-gateway), `portal/guias/uirequest.html`, `info` de core-programa, ADR-001 |
+| T-02 | Errores en RFC 9457 (`application/problem+json`) con `correlationId`; 422 para reglas de negocio, 409 para duplicados o una `Idempotency-Key` reutilizada con otro cuerpo. Los contratos casi nunca dan el `type` de cada error (I-09, P-E14) | `API-STYLE-GUIDE.md` «Errores» |
+| T-03 | Una creación con efecto económico o de alta exige `Idempotency-Key`: misma clave y mismo cuerpo → 200 con el resultado original; misma clave y otro cuerpo → 409. En las cargas por lote sólo están documentados el 202 y el 409. El ámbito y la retención de la clave no están escritos (P-E23) | `API-STYLE-GUIDE.md` «Idempotencia», `createBulkAccrual` |
+| T-04 | Listados con `page` desde 0 y `size` de 1 a 100 (20 por defecto); respuesta `items`, `page`, `size`, `totalItems`, `totalPages` | `API-STYLE-GUIDE.md` «Paginación» |
+| T-05 | Un recurso de otro tenant responde 403; uno que no existe dentro del tenant, 404. También es 403 un llamador sin permiso (scope, canal o identidad de servicio) | `portal/guias/convenciones.html` «Códigos HTTP» |
+| T-06 | El código implementa la interfaz generada desde el contrato y un contract test valida las respuestas contra el schema; si divergen, se corrige el código | `docs/contract-testing.md`, `README.md` |
 | T-07 | Instrumentación OpenTelemetry y logs JSON con `correlationId` | ADR-009 |
-| T-08 | Qué consumidor llega a cada operación lo decide la matriz del Gateway (canal y, en Admin SaaS, rol): `WEB`, `ADM`, `SAAS`, `CON`; `SRV` = sólo servicio interno, el Gateway nunca la enruta | `contratos/gen-gateway-rutas.py` (`TAG_RULES`, `OP_OVERRIDES`), `gateway-autorizacion.html`, ADR-020 |
+| T-08 | Qué consumidor llega a cada operación lo decide la matriz del Gateway (canal y, en Admin SaaS, rol): `WEB`, `ADM`, `SAAS`, `CON`; `SRV` = sólo servicio interno, el Gateway nunca la enruta | `gen-gateway-rutas.py` (`TAG_RULES`, `OP_OVERRIDES`), `gateway-autorizacion.html`, ADR-020 |
 
 ## 3. Actores
 
@@ -123,7 +123,7 @@ cambiar va en una ADR nueva.
 
 | # | Conflicto | Bim hoy (referencia) | Plataforma (ADR y contratos) | Historias |
 |---|---|---|---|---|
-| C-E01 | Stack de los Cores | Spring Boot 4.1.2 y Spring Modulith («Stack y versiones») | Quarkus con stubs JAX-RS (`contratos/README.md`, `contract-testing.md`, `info` de los contratos); el portal generado del 13/11 aún decía Spring Boot (I-11). El piloto construye en Spring Boot 4.1 (decisión del 17/11/2026) | Todas las que tienen código |
+| C-E01 | Stack de los Cores | Spring Boot 4.1.2 y Spring Modulith («Stack y versiones») | Quarkus con stubs JAX-RS (`README.md`, `contract-testing.md`, `info` de los contratos); el portal generado del 13/11 aún decía Spring Boot (I-11). El piloto construye en Spring Boot 4.1 (decisión del 17/11/2026) | Todas las que tienen código |
 | C-E02 | Identificación del participante | Por su usuario (`userId`, `username`) | `prt_…`; documento + programa como llave (participantes-membresias, api-gateway) | PLAT-5, PLAT-7, PLAT-19 |
 | C-E03 | Nivel | Rango de puntos vigentes, automático, con historial | El catálogo es el tier y se cambia a mano (`changeParticipantCatalog`, ADR-018) | PLAT-12 |
 | C-E04 | Canje | El nivel habilita el beneficio; no dice que gaste puntos | `createRedemption` debita puntos | PLAT-13 |
@@ -153,15 +153,15 @@ pregunta o a un PR del contrato.
 |---|---|---|---|
 | I-01 | Un duplicado da 422 en `createBrand` y `updateBrand` y 409 en `createCategory`; T-02 dice 409 | core-catalogo | PLAT-14 |
 | I-02 | Operaciones con tenant que no declaran `X-UIRequest` sin estar exentas: en core-catalogo, las escrituras de banners y FAQs, `createTerm`, branding, módulos, fuentes y plantillas de mailing; en core-programa, `companies`, `company-users` y `settings` (el `info` sólo exime el dominio y la Consola) | core-catalogo, core-programa | PLAT-4, PLAT-16 |
-| I-03 | El `info` de core-programa cuenta `listBanners`, `listFaqs` y `listTerms` como suyas y `admin-cobertura.html` documenta banners, FAQs, TyC, branding y módulos bajo `/programs/{programId}/…`; desde ADR-018 viven en core-catalogo. Las descripciones de `createProgram` y `getProgram` también hablan de branding y módulos | core-programa, `contratos/portal/guias/admin-cobertura.html` | PLAT-3, PLAT-16 |
+| I-03 | El `info` de core-programa cuenta `listBanners`, `listFaqs` y `listTerms` como suyas y `admin-cobertura.html` documenta banners, FAQs, TyC, branding y módulos bajo `/programs/{programId}/…`; desde ADR-018 viven en core-catalogo. Las descripciones de `createProgram` y `getProgram` también hablan de branding y módulos | core-programa, `portal/guias/admin-cobertura.html` | PLAT-3, PLAT-16 |
 | I-04 | `gateway-autorizacion.html` da al cliente externo «Acumulación (individual y batch)», pero api-gateway no tiene lote y `TAG_RULES` da `accruals` sólo a `ADM` y `SAAS` | `gateway-autorizacion.html`, `gen-gateway-rutas.py`, api-gateway | PLAT-8, PLAT-19 |
 | I-05 | Quién llama a `decrementStock` y `restoreStock`: core-catalogo dice el orquestador del canje (o el Core de Puntos), `createRedemption` dice el flujo de checkout y `gateway-autorizacion.html`, sólo el Core de Puntos | core-catalogo, core-puntos, `gateway-autorizacion.html` | PLAT-13, PLAT-15 |
 | I-06 | Quién emite el JWT de servicio: `uirequest.html` dice «Bearer de Keycloak (usuario o servicio)»; `internalAuth`, «emitido/propagado por el Gateway» | `uirequest.html`, `securitySchemes` de los Cores | PLAT-2 y todas |
 | I-07 | `createProgram` acepta `ownerCompanyId`, pero `createCompany` necesita un programa que ya exista y nada fija el dueño después | core-programa | PLAT-3, PLAT-4 |
 | I-08 | El canal `JOB` está en el enum `Channel` de core-puntos, pero no en `UIRequestClaims.channel`; tampoco hay un canal de servicio | core-puntos, api-gateway | PLAT-11, PLAT-12, PLAT-15 |
 | I-09 | Casi ningún error tiene su `type`; no está escrito qué responde un `X-UIRequest` no válido; 413 no está en la lista de códigos de `convenciones.html`; el `Forbidden` común de core-programa sólo habla de scope | Todos los contratos | Todas |
-| I-10 | `contratos/adrs/README.md` sólo indexa hasta ADR-016, y el estado que da a ADR-005 y ADR-009 no es el de sus ficheros | `contratos/adrs/` | — |
-| I-11 | El portal generado (`contratos/portal/{api}.html`, del 13/11) es anterior a los contratos (17/11) y no los refleja: regenéralo antes de usarlo | `contratos/portal/` | — |
+| I-10 | `adrs/README.md` sólo indexa hasta ADR-016, y el estado que da a ADR-005 y ADR-009 no es el de sus ficheros | `adrs/` | — |
+| I-11 | El portal generado (`portal/{api}.html`, del 13/11) es anterior a los contratos (17/11) y no los refleja: regenéralo antes de usarlo | `portal/` | — |
 | I-12 | Los eventos Kafka (`catalog.updated.v1`, `participant.registered.v1`, `web.visit.v1`, `catalog.product.viewed.v1`…) no tienen schema en los contratos | Todos los contratos | PLAT-5, PLAT-14, PLAT-20 |
 | I-13 | La carga de productos es «alta/actualización» sin columna que identifique el producto; las imágenes se asocian por `sku`, que `Product` no tiene; la plantilla que «se publica en el portal» no está | core-catalogo | PLAT-17 |
 
@@ -169,7 +169,7 @@ pregunta o a un PR del contrato.
 
 | # | Pregunta | Responsable | Fecha límite | Respuesta |
 |---|---|---|---|---|
-| P-E01 | C-E01: ¿los Cores se construyen en Spring Boot (el piloto) o en Quarkus (los contratos)? Si es Spring Boot, ¿se actualizan `contratos/README.md`, `contract-testing.md` y el `info` de los contratos? | Arquitectura | 2026-11-24 | Para la formación, Spring Boot 4.1 (17/11/2026); falta la decisión de plataforma |
+| P-E01 | C-E01: ¿los Cores se construyen en Spring Boot (el piloto) o en Quarkus (los contratos)? Si es Spring Boot, ¿se actualizan `README.md`, `contract-testing.md` y el `info` de los contratos? | Arquitectura | 2026-11-24 | Para la formación, Spring Boot 4.1 (17/11/2026); falta la decisión de plataforma |
 | P-E02 | C-E02: ¿cómo se relaciona el usuario de la aplicación cliente con el documento y el `prt_` de la plataforma? | Negocio | 2026-11-24 | — |
 | P-E03 | C-E03: ¿el nivel es un concepto nuevo de la plataforma (ADR-021, ¿en core-puntos?) o se modela con el tier de ADR-018? | Arquitectura | 2026-11-24 | — |
 | P-E04 | C-E04, C-E14: ¿canjear un beneficio de la aplicación cliente gasta puntos? Si no, ¿qué `points` lleva el producto? ¿Cómo se representa un stock sin límite? | Negocio | 2026-11-24 | — |

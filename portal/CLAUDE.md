@@ -1,5 +1,5 @@
 # portal · documentación de las APIs
-<!-- Capa de carpeta. Entre paréntesis, el fichero del que sale cada regla, relativo a contratos/. -->
+<!-- Capa de carpeta. Entre paréntesis, el fichero del que sale cada regla, relativo a la raíz del repositorio. -->
 - Generado por `build-portal.sh` y nunca a mano: `specs/*.json`, `{api}.html` y `guias/gateway-rutas.html`.
   (`.gitignore`, `build-portal.sh`, `gen-gateway-rutas.py`)
 - Vendoreado, no se edita: `assets/redoc.standalone.js` y `assets/mermaid.min.js`. (`build-portal.sh`)
@@ -11,5 +11,5 @@
   `gateway-autorizacion.html` (matriz de `gen-gateway-rutas.py`), `adrs.html` (`adrs/`), `alcance-stack.html` y
   `uirequest.html` (schema `UIRequestClaims` de api-gateway). Si cambias la regla, cambia también la guía.
 - `alcance-stack.html` dice que los Cores son Quarkus: no lo cambies sin decidir P-E01
-  (`../../docs/alcance/PLAT-1-epica.md`).
-- Para comprobar un cambio: `bash build-portal.sh` desde `contratos/` y abrir `portal/index.html`. (`README.md:26-27`)
+  (`../docs/alcance/PLAT-1-epica.md`).
+- Para comprobar un cambio: `bash build-portal.sh` desde la raíz y abrir `portal/index.html`. (`README.md:33-34`)

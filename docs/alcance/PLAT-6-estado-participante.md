@@ -8,7 +8,7 @@
 > y hacer esos cambios en lote con un archivo** para **decidir quién puede entrar y canjear, con el motivo registrado,
 > sin borrar a nadie**.
 
-**Fuentes:** `contratos/apis/participantes-membresias/v0.1.0/openapi.yaml` (`changeParticipantStatus`,
+**Fuentes:** `apis/participantes-membresias/v0.1.0/openapi.yaml` (`changeParticipantStatus`,
 `changeRedemptionStatus`, `createParticipantStatusBatch`, `getParticipantStatusBatchStatus`, schemas `Participant`,
 `ParticipantStatus`, `BatchAccepted`, `BatchStatus`), `API-STYLE-GUIDE.md` «Cargas masivas», `admin-cobertura.html`,
 `gateway-autorizacion.html` y la aplicación de referencia («El modelo del negocio», «Contratos de integración»,
@@ -191,9 +191,9 @@ _Lo escribe: Quien los crea · Lo usa: Todos_
 | Documento | Enlace |
 |-----------|--------|
 | Mapa de la épica | [`PLAT-1-epica.md`](PLAT-1-epica.md) |
-| Contrato | [`participantes-membresias/v0.1.0/openapi.yaml`](../../contratos/apis/participantes-membresias/v0.1.0/openapi.yaml): `changeParticipantStatus`, `changeRedemptionStatus`, `createParticipantStatusBatch`, `getParticipantStatusBatchStatus` |
-| ADR | [ADR-020](../../contratos/adrs/ADR-020.md) (roles del Admin SaaS); la épica no asigna ADR a esta historia |
-| Guías | [`API-STYLE-GUIDE.md`](../../contratos/API-STYLE-GUIDE.md) «Cargas masivas», [`admin-cobertura.html`](../../contratos/portal/guias/admin-cobertura.html), [`gateway-autorizacion.html`](../../contratos/portal/guias/gateway-autorizacion.html) |
+| Contrato | [`participantes-membresias/v0.1.0/openapi.yaml`](../../apis/participantes-membresias/v0.1.0/openapi.yaml): `changeParticipantStatus`, `changeRedemptionStatus`, `createParticipantStatusBatch`, `getParticipantStatusBatchStatus` |
+| ADR | [ADR-020](../../adrs/ADR-020.md) (roles del Admin SaaS); la épica no asigna ADR a esta historia |
+| Guías | [`API-STYLE-GUIDE.md`](../../API-STYLE-GUIDE.md) «Cargas masivas», [`admin-cobertura.html`](../../portal/guias/admin-cobertura.html), [`gateway-autorizacion.html`](../../portal/guias/gateway-autorizacion.html) |
 | Aplicación de referencia | [`bim-beneficios-arquitectura-v2.html`](../referencia/bim-beneficios-arquitectura-v2.html#alcance) «El modelo del negocio», «Reglas del negocio › Canje», «Contratos de integración», «El Admin, por área» |
 | Alcance relacionado | [`PLAT-5-registro-participante.md`](PLAT-5-registro-participante.md) |
 | Especificación (`spec.md`) | pendiente |

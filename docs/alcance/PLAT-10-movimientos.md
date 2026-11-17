@@ -167,10 +167,10 @@ _Lo escribe: Quien los crea · Lo usa: Todos_
 | Documento | Enlace |
 |-----------|--------|
 | Épica | [`PLAT-1-epica.md`](PLAT-1-epica.md) |
-| Contrato interno | [`core-puntos/v0.1.0/openapi.yaml`](../../contratos/apis/core-puntos/v0.1.0/openapi.yaml) · `listMovements` (schemas `MovementPage`, `Movement`, `MovementType`) |
-| Contrato externo | [`api-gateway/v0.1.0/openapi.yaml`](../../contratos/apis/api-gateway/v0.1.0/openapi.yaml) · `listExternalMovements` (schema `ExternalMovement`) |
+| Contrato interno | [`core-puntos/v0.1.0/openapi.yaml`](../../apis/core-puntos/v0.1.0/openapi.yaml) · `listMovements` (schemas `MovementPage`, `Movement`, `MovementType`) |
+| Contrato externo | [`api-gateway/v0.1.0/openapi.yaml`](../../apis/api-gateway/v0.1.0/openapi.yaml) · `listExternalMovements` (schema `ExternalMovement`) |
 | ADR | ADR-001 (tenant por `X-UIRequest`), ADR-004 (Gateway e identificación por documento), ADR-016 (tecnología del Gateway, pendiente) |
-| Guías | [`API-STYLE-GUIDE.md`](../../contratos/API-STYLE-GUIDE.md) «Paginación» y «Errores»; [`gateway-autorizacion.html`](../../contratos/portal/guias/gateway-autorizacion.html) («Saldo y movimientos») |
+| Guías | [`API-STYLE-GUIDE.md`](../../API-STYLE-GUIDE.md) «Paginación» y «Errores»; [`gateway-autorizacion.html`](../../portal/guias/gateway-autorizacion.html) («Saldo y movimientos») |
 | Aplicación de referencia | [`bim-beneficios-arquitectura-v2.html`](../referencia/bim-beneficios-arquitectura-v2.html), «Las apps por dentro» (módulo `participante`) y «Contratos de integración» (paginación) |
 | Especificación (`spec.md`) | pendiente |
 | Plan técnico (`plan.md`) | pendiente |

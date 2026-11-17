@@ -8,7 +8,7 @@
 > fila** para **cargar los puntos de muchos participantes de una vez, sin bloquear el Admin y sabiendo qué filas
 > corregir**.
 
-**Fuentes:** `contratos/apis/core-puntos/v0.1.0/openapi.yaml` (`info`, `createBulkAccrual`, `getBulkAccrualStatus`,
+**Fuentes:** `apis/core-puntos/v0.1.0/openapi.yaml` (`info`, `createBulkAccrual`, `getBulkAccrualStatus`,
 schemas `AccrualRequest`, `Reference`, `Movement`, `BatchAccepted`, `BatchStatus`), `API-STYLE-GUIDE.md` «Cargas
 masivas», `admin-cobertura.html`, `gateway-rutas.html` y la aplicación de referencia («Reglas del negocio › Puntos y
 niveles», «Contratos de integración», «El Admin, por área › Cargas en Excel», «Plataforma en AWS»). Borrador propuesto
@@ -40,7 +40,7 @@ _Lo escribe: Jefe de proyecto · Lo usa: Desarrollo · QA_
 - Aceleradores: fuera de la épica (§1); el contrato los aplica solos si hay uno `ACTIVE` (S-03).
 - `referenceType=ACTION`: «REQUIERE VALIDACIÓN de negocio» en el contrato.
 - Revertir una fila ya acreditada (`reverseMovement`) y el débito en lote (`createRedemptionBatch`): sin historia.
-- La plantilla oficial «que se publica en el portal»: no está en `contratos/portal/` (P-08).
+- La plantilla oficial «que se publica en el portal»: no está en `portal/` (P-08).
 - El nivel del participante tras la carga: PLAT-12.
 
 ## 3. Supuestos
@@ -192,9 +192,9 @@ _Lo escribe: Quien los crea · Lo usa: Todos_
 | Documento | Enlace |
 |-----------|--------|
 | Mapa de la épica | [`PLAT-1-epica.md`](PLAT-1-epica.md) |
-| Contrato | [`core-puntos/v0.1.0/openapi.yaml`](../../contratos/apis/core-puntos/v0.1.0/openapi.yaml): `createBulkAccrual`, `getBulkAccrualStatus` |
+| Contrato | [`core-puntos/v0.1.0/openapi.yaml`](../../apis/core-puntos/v0.1.0/openapi.yaml): `createBulkAccrual`, `getBulkAccrualStatus` |
 | ADR | La épica no asigna ADR a esta historia |
-| Guías | [`API-STYLE-GUIDE.md`](../../contratos/API-STYLE-GUIDE.md) «Cargas masivas», [`admin-cobertura.html`](../../contratos/portal/guias/admin-cobertura.html), [`gateway-rutas.html`](../../contratos/portal/guias/gateway-rutas.html) |
+| Guías | [`API-STYLE-GUIDE.md`](../../API-STYLE-GUIDE.md) «Cargas masivas», [`admin-cobertura.html`](../../portal/guias/admin-cobertura.html), [`gateway-rutas.html`](../../portal/guias/gateway-rutas.html) |
 | Aplicación de referencia | [`bim-beneficios-arquitectura-v2.html`](../referencia/bim-beneficios-arquitectura-v2.html#alcance) «Reglas del negocio › Puntos y niveles», «Contratos de integración», «El Admin, por área › Cargas en Excel»; [«Plataforma en AWS › Redis»](../referencia/bim-beneficios-arquitectura-v2.html#aws) |
 | Alcance relacionado | `PLAT-7-acreditar-puntos.md` (célula 2) |
 | Especificación (`spec.md`) | pendiente |

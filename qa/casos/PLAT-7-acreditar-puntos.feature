@@ -2,7 +2,7 @@
 #
 # PLAT-7 · Acreditar puntos por un hecho de negocio
 # Fuente: docs/alcance/PLAT-7-acreditar-puntos.md (CA-01…CA-20) y docs/specs/acreditar-puntos/spec.md.
-# Contrato: contratos/apis/core-puntos/v0.1.0/openapi.yaml · createAccrual (POST /api/v1/points/accruals).
+# Contrato: apis/core-puntos/v0.1.0/openapi.yaml · createAccrual (POST /api/v1/points/accruals).
 # Datos: todos sintéticos, de qa/casos/datos-sinteticos.md y qa/casos/PLAT-7-acreditar-puntos.md
 # (participantes prt_p7n…, movimientos mov_p7n…, claves K-xx, cuerpos B-xx, X-UIRequest U-xx).
 # Los `type` de error que no fija el contrato son propuestas de la spec (D-01): @duda donde dependen de ellas.

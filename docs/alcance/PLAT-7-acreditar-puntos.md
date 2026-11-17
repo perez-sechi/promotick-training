@@ -8,9 +8,9 @@
 > del Gateway, canal `API_EXTERNA`) quiero **acreditar puntos a un participante por un hecho de negocio y recibir
 > su saldo resultante** para **que cada hecho sume una sola vez, aunque repita la petición**.
 
-**Fuentes:** `contratos/apis/core-puntos/v0.1.0/openapi.yaml` · `createAccrual`; `contratos/API-STYLE-GUIDE.md`;
-`contratos/portal/guias/convenciones.html`, `uirequest.html` y `gateway-autorizacion.html`;
-`contratos/gen-gateway-rutas.py` (`TAG_RULES`); la épica (T-01…T-07); la aplicación de referencia
+**Fuentes:** `apis/core-puntos/v0.1.0/openapi.yaml` · `createAccrual`; `API-STYLE-GUIDE.md`;
+`portal/guias/convenciones.html`, `uirequest.html` y `gateway-autorizacion.html`;
+`gen-gateway-rutas.py` (`TAG_RULES`); la épica (T-01…T-07); la aplicación de referencia
 `docs/referencia/bim-beneficios-arquitectura-v2.html`. Borrador propuesto por la IA: lo revisa y aprueba una persona.
 
 ---
@@ -195,9 +195,9 @@ _Lo escribe: Quien los crea · Lo usa: Todos_
 | Documento | Enlace |
 |-----------|--------|
 | Épica | [`PLAT-1-epica.md`](PLAT-1-epica.md) (fila PLAT-7; T-01…T-07; C-E02, C-E05, C-E08; P-E07, P-E12) |
-| Contrato | `contratos/apis/core-puntos/v0.1.0/openapi.yaml` · `createAccrual`; contexto: `contratos/apis/api-gateway/v0.1.0/openapi.yaml` · `createExternalAccrual`, `UIRequestClaims` |
-| Guías | `contratos/portal/guias/convenciones.html`, `uirequest.html`, `gateway-autorizacion.html`; `contratos/gen-gateway-rutas.py` |
-| ADR | `contratos/adrs/ADR-003.md` (saldo sin consistencia eventual), ADR-009, ADR-010, ADR-013 |
+| Contrato | `apis/core-puntos/v0.1.0/openapi.yaml` · `createAccrual`; contexto: `apis/api-gateway/v0.1.0/openapi.yaml` · `createExternalAccrual`, `UIRequestClaims` |
+| Guías | `portal/guias/convenciones.html`, `uirequest.html`, `gateway-autorizacion.html`; `gen-gateway-rutas.py` |
+| ADR | `adrs/ADR-003.md` (saldo sin consistencia eventual), ADR-009, ADR-010, ADR-013 |
 | Aplicación de referencia | `docs/referencia/bim-beneficios-arquitectura-v2.html` · «Alcance › El recorrido del participante», «Alcance › Reglas del negocio › Puntos y niveles» |
 | Especificación y plan | [`docs/specs/acreditar-puntos/spec.md`](../specs/acreditar-puntos/spec.md), [`plan.md`](../specs/acreditar-puntos/plan.md) |
 | Escenarios Gherkin | [`qa/casos/PLAT-7-acreditar-puntos.feature`](../../qa/casos/PLAT-7-acreditar-puntos.feature) |

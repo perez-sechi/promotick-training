@@ -8,7 +8,7 @@
 > y suspenderlo o darlo de baja** para **que la aplicación cliente tenga su tenant en la plataforma sin desplegar nada y
 > que deje de atender cuando el negocio lo decida, sin perder datos**.
 
-**Fuentes:** `contratos/apis/core-programa/v0.1.0/openapi.yaml` (`createProgram`, `getProgram`, `listPrograms`,
+**Fuentes:** `apis/core-programa/v0.1.0/openapi.yaml` (`createProgram`, `getProgram`, `listPrograms`,
 `changeProgramStatus`), ADR-001, ADR-006, ADR-012, ADR-014, ADR-018, las guías `convenciones.html` y
 `gateway-autorizacion.html`, y la aplicación de referencia («Alcance», «Contratos de integración», «Lo que falta»).
 Borrador propuesto por la IA: lo revisa y aprueba una persona (`base/CLAUDE.md`).
@@ -186,9 +186,9 @@ _Lo escribe: Quien los crea · Lo usa: Todos_
 | Documento | Enlace |
 |-----------|--------|
 | Mapa de la épica | [`PLAT-1-epica.md`](PLAT-1-epica.md) |
-| Contrato | [`core-programa/v0.1.0/openapi.yaml`](../../contratos/apis/core-programa/v0.1.0/openapi.yaml): `createProgram`, `getProgram`, `listPrograms`, `changeProgramStatus` |
-| ADR | [ADR-001](../../contratos/adrs/ADR-001.md), [ADR-006](../../contratos/adrs/ADR-006.md), [ADR-012](../../contratos/adrs/ADR-012.md), [ADR-014](../../contratos/adrs/ADR-014.md), [ADR-018](../../contratos/adrs/ADR-018.md) |
-| Guías | [`convenciones.html`](../../contratos/portal/guias/convenciones.html), [`gateway-autorizacion.html`](../../contratos/portal/guias/gateway-autorizacion.html), [`API-STYLE-GUIDE.md`](../../contratos/API-STYLE-GUIDE.md) |
+| Contrato | [`core-programa/v0.1.0/openapi.yaml`](../../apis/core-programa/v0.1.0/openapi.yaml): `createProgram`, `getProgram`, `listPrograms`, `changeProgramStatus` |
+| ADR | [ADR-001](../../adrs/ADR-001.md), [ADR-006](../../adrs/ADR-006.md), [ADR-012](../../adrs/ADR-012.md), [ADR-014](../../adrs/ADR-014.md), [ADR-018](../../adrs/ADR-018.md) |
+| Guías | [`convenciones.html`](../../portal/guias/convenciones.html), [`gateway-autorizacion.html`](../../portal/guias/gateway-autorizacion.html), [`API-STYLE-GUIDE.md`](../../API-STYLE-GUIDE.md) |
 | Aplicación de referencia | [`bim-beneficios-arquitectura-v2.html`](../referencia/bim-beneficios-arquitectura-v2.html#alcance) «Alcance», «Contratos de integración», «Lo que falta» |
 | Datos sintéticos | [`qa/casos/datos-sinteticos.md`](../../qa/casos/datos-sinteticos.md) |
 | Especificación (`spec.md`) | pendiente |

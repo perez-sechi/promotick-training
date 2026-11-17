@@ -197,9 +197,9 @@ _Lo escribe: Quien los crea · Lo usa: Todos_
 | Documento | Enlace |
 |-----------|--------|
 | Épica | [`PLAT-1-epica.md`](PLAT-1-epica.md) (§4, fila PLAT-20; §5, C-E15) |
-| Contratos | [`core-puntos`](../../contratos/apis/core-puntos/v0.1.0/openapi.yaml): `reportMovements`, `reportAccountStatements`, `reportRedeemedProducts`, `listRedemptions` · [`core-catalogo`](../../contratos/apis/core-catalogo/v0.1.0/openapi.yaml): `reportProductVisits`, `reportCategoryVisits` · [`core-programa`](../../contratos/apis/core-programa/v0.1.0/openapi.yaml): `reportVisits`, `reportVisitSummary` |
-| Guía | [`gateway-autorizacion.html`](../../contratos/portal/guias/gateway-autorizacion.html) (matriz y roles del Admin SaaS) |
-| ADR | [ADR-020](../../contratos/adrs/ADR-020.md) (`ANALYST`), [ADR-012](../../contratos/adrs/ADR-012.md) (ejecutivos internos), [ADR-009](../../contratos/adrs/ADR-009.md) (OpenTelemetry, T-07) |
+| Contratos | [`core-puntos`](../../apis/core-puntos/v0.1.0/openapi.yaml): `reportMovements`, `reportAccountStatements`, `reportRedeemedProducts`, `listRedemptions` · [`core-catalogo`](../../apis/core-catalogo/v0.1.0/openapi.yaml): `reportProductVisits`, `reportCategoryVisits` · [`core-programa`](../../apis/core-programa/v0.1.0/openapi.yaml): `reportVisits`, `reportVisitSummary` |
+| Guía | [`gateway-autorizacion.html`](../../portal/guias/gateway-autorizacion.html) (matriz y roles del Admin SaaS) |
+| ADR | [ADR-020](../../adrs/ADR-020.md) (`ANALYST`), [ADR-012](../../adrs/ADR-012.md) (ejecutivos internos), [ADR-009](../../adrs/ADR-009.md) (OpenTelemetry, T-07) |
 | Aplicación de referencia | [`bim-beneficios-arquitectura-v2.html`](../referencia/bim-beneficios-arquitectura-v2.html) «El Admin, por área › Reportes», «El modelo del negocio › Visita» |
 | Especificación (`spec.md`) y plan (`plan.md`) | pendiente · un módulo por Core: `docs/specs/core-puntos/`, `core-catalogo/`, `core-programa/` |
 | Escenarios Gherkin (`.feature`) | pendiente · `qa/casos/PLAT-20-reportes.feature` |

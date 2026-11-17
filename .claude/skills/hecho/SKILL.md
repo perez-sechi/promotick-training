@@ -29,7 +29,7 @@ Historias a comprobar: $ARGUMENTS (si está vacío, todas las de `qa/casos/`).
 Para cada fila de la tabla de comandos con pruebas:
 
 1. Entra en la carpeta y ejecuta su comando. Si una carpeta necesita servicios arrancados o puertos libres
-   (p. ej. Docker para Testcontainers, o red para el lint de `contratos/`), dilo antes de ejecutar y respeta lo que diga el
+   (p. ej. Docker para Testcontainers, o red para el lint de los contratos), dilo antes de ejecutar y respeta lo que diga el
    `CLAUDE.md` o la configuración de esa carpeta.
 2. Anota: verde, rojo (con los tests que fallan y la primera línea útil del error) o no ejecutado (y por qué:
    falta de dependencias, permiso denegado, entorno…).

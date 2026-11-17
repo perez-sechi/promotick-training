@@ -193,9 +193,9 @@ _Lo escribe: Quien los crea · Lo usa: Todos_
 | Documento | Enlace |
 |-----------|--------|
 | Épica | [`PLAT-1-epica.md`](PLAT-1-epica.md) |
-| Contrato | [`core-puntos/v0.1.0/openapi.yaml`](../../contratos/apis/core-puntos/v0.1.0/openapi.yaml) · `getExpirationPolicy`, `updateExpirationPolicy`, `createJobRun`, `listJobRuns`, `getJobRun` (schemas `ExpirationPolicy`, `ExpirationPolicyUpdate`, `JobRunRequest`, `JobRun`, `JobType`) |
+| Contrato | [`core-puntos/v0.1.0/openapi.yaml`](../../apis/core-puntos/v0.1.0/openapi.yaml) · `getExpirationPolicy`, `updateExpirationPolicy`, `createJobRun`, `listJobRuns`, `getJobRun` (schemas `ExpirationPolicy`, `ExpirationPolicyUpdate`, `JobRunRequest`, `JobRun`, `JobType`) |
 | ADR | ADR-001 (tenant por `X-UIRequest`); ninguna ADR trata el vencimiento: si se admite el vencimiento por acreditación (P-E07), hará falta una nueva |
-| Guías | [`API-STYLE-GUIDE.md`](../../contratos/API-STYLE-GUIDE.md) «Errores», «Idempotencia» y «Paginación»; [`gateway-autorizacion.html`](../../contratos/portal/guias/gateway-autorizacion.html) («Procesos programados», «Política de vencimiento») |
+| Guías | [`API-STYLE-GUIDE.md`](../../API-STYLE-GUIDE.md) «Errores», «Idempotencia» y «Paginación»; [`gateway-autorizacion.html`](../../portal/guias/gateway-autorizacion.html) («Procesos programados», «Política de vencimiento») |
 | Aplicación de referencia | [`bim-beneficios-arquitectura-v2.html`](../referencia/bim-beneficios-arquitectura-v2.html), «Reglas del negocio › Puntos y niveles» y «Plataforma en AWS › Tarea programada» |
 | Especificación (`spec.md`) | pendiente |
 | Plan técnico (`plan.md`) | pendiente |

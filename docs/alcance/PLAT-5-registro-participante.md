@@ -8,7 +8,7 @@
 > consultar su perfil** para **que exista una sola vez en la plataforma, con su identidad y su cuenta de puntos, y no
 > tener que guardar perfiles propios**.
 
-**Fuentes:** `contratos/apis/participantes-membresias/v0.1.0/openapi.yaml` (`info`, `registerParticipant`,
+**Fuentes:** `apis/participantes-membresias/v0.1.0/openapi.yaml` (`info`, `registerParticipant`,
 `getParticipant`, `getMyProfile`, `listParticipants`), ADR-018, ADR-019 (sólo el núcleo inmutable),
 `gateway-autorizacion.html`, `uirequest.html` y la aplicación de referencia («El modelo del negocio», «Contratos de
 integración», «El Admin, por área › Catálogo y contenido»). Borrador propuesto por la IA: lo revisa y aprueba una
@@ -180,9 +180,9 @@ _Lo escribe: Quien los crea · Lo usa: Todos_
 | Documento | Enlace |
 |-----------|--------|
 | Mapa de la épica | [`PLAT-1-epica.md`](PLAT-1-epica.md) |
-| Contrato | [`participantes-membresias/v0.1.0/openapi.yaml`](../../contratos/apis/participantes-membresias/v0.1.0/openapi.yaml): `registerParticipant`, `getParticipant`, `getMyProfile`, `listParticipants` |
-| ADR | [ADR-018](../../contratos/adrs/ADR-018.md), [ADR-019](../../contratos/adrs/ADR-019.md) (sólo el núcleo de cinco campos) |
-| Guías | [`uirequest.html`](../../contratos/portal/guias/uirequest.html), [`gateway-autorizacion.html`](../../contratos/portal/guias/gateway-autorizacion.html), [`convenciones.html`](../../contratos/portal/guias/convenciones.html) |
+| Contrato | [`participantes-membresias/v0.1.0/openapi.yaml`](../../apis/participantes-membresias/v0.1.0/openapi.yaml): `registerParticipant`, `getParticipant`, `getMyProfile`, `listParticipants` |
+| ADR | [ADR-018](../../adrs/ADR-018.md), [ADR-019](../../adrs/ADR-019.md) (sólo el núcleo de cinco campos) |
+| Guías | [`uirequest.html`](../../portal/guias/uirequest.html), [`gateway-autorizacion.html`](../../portal/guias/gateway-autorizacion.html), [`convenciones.html`](../../portal/guias/convenciones.html) |
 | Aplicación de referencia | [`bim-beneficios-arquitectura-v2.html`](../referencia/bim-beneficios-arquitectura-v2.html#alcance) «El modelo del negocio», «Contratos de integración», «El Admin, por área › Catálogo y contenido» |
 | Datos sintéticos | [`qa/casos/datos-sinteticos.md`](../../qa/casos/datos-sinteticos.md) |
 | Especificación (`spec.md`) | pendiente |
