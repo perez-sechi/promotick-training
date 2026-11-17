@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Portal de APIs — Promotick</title>
+<style>
+  :root {
+    --sidebar-w: 320px;
+    --bg: #ffffff;
+    --text: #1a1d23;
+    --text-dim: #6b7280;
+    --hover: #f3f4f6;
+    --active: #eceef1;
+    --border: #e5e7eb;
+    --accent: #1a1d23;
+    --get: #2f8132;
+    --post: #186faf;
+    --put: #b45309;
+    --patch: #0e7490;
+    --delete: #b91c1c;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: var(--text);
+    background: var(--bg);
+    display: flex;
+  }
+
+  /* ── Sidebar ─────────────────────────────── */
+  nav {
+    width: var(--sidebar-w);
+    min-width: var(--sidebar-w);
+    height: 100vh;
+    overflow-y: auto;
+    border-right: 1px solid var(--border);
+    padding: 20px 12px 40px;
+  }
+  .brand {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 10px 16px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 12px;
+  }
+  .brand .logo {
+    width: 30px; height: 30px; border-radius: 8px;
+    background: var(--accent); color: #fff;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 700; font-size: 14px;
+  }
+  .brand .name { font-weight: 650; font-size: 15px; }
+  .brand .sub { font-size: 11.5px; color: var(--text-dim); }
+
+  .nav-item, .group-header {
+    display: flex; align-items: center; gap: 9px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 14px;
+    cursor: pointer;
+    color: var(--text);
+    text-decoration: none;
+    user-select: none;
+    transition: background .12s ease;
+  }
+  .group-header { font-size: 14.5px; }
+  .nav-item:hover, .group-header:hover { background: var(--hover); }
+  .nav-item.active { background: var(--active); font-weight: 600; }
+  .nav-item.disabled { color: #b0b5bd; cursor: default; }
+  .nav-item.disabled:hover { background: transparent; }
+  .nav-item .badge {
+    margin-left: auto; font-size: 10px; letter-spacing: .04em;
+    color: var(--text-dim); border: 1px solid var(--border);
+    border-radius: 999px; padding: 2px 8px; flex: none;
+  }
+
+  .icon { width: 18px; height: 18px; flex: none; display: flex; align-items: center; justify-content: center; }
+  .icon svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+  .divider { height: 1px; background: var(--border); margin: 12px 6px; }
+
+  /* Divisor redimensionable sidebar ↔ contenido */
+  #nav-resizer {
+    flex: none; width: 9px; cursor: col-resize; position: relative; z-index: 30;
+    margin-left: -5px;
+  }
+  #nav-resizer::after {
+    content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px;
+    background: transparent; transition: background .15s ease;
+  }
+  #nav-resizer:hover::after, body.nav-dragging #nav-resizer::after { background: #186faf; }
+  body.nav-dragging { cursor: col-resize; user-select: none; }
+  body.nav-dragging iframe { pointer-events: none; }
+
+  /* Grupos colapsables */
+  details.group > summary { list-style: none; }
+  details.group > summary::-webkit-details-marker { display: none; }
+  .chevron {
+    width: 14px; height: 14px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    transition: transform .15s ease;
+    color: var(--text-dim);
+  }
+  .chevron svg { width: 11px; height: 11px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  details.group[open] > summary .chevron { transform: rotate(90deg); }
+  .group-children { padding: 2px 0 6px 24px; }
+
+  /* Etiqueta de tag dentro de un grupo */
+  .tag-label {
+    font-size: 10.5px; font-weight: 650; letter-spacing: .08em;
+    text-transform: uppercase; color: var(--text-dim);
+    padding: 10px 10px 4px;
+  }
+  .tag-label:first-child { padding-top: 4px; }
+
+  /* Ítems de endpoint: badge de método + nombre */
+  .op { gap: 8px; padding: 6px 10px; line-height: 1.35; }
+  .method {
+    flex: none; width: 44px; text-align: center;
+    font-size: 9.5px; font-weight: 700; letter-spacing: .03em;
+    border-radius: 4px; padding: 2.5px 0; color: #fff;
+  }
+  .m-get    { background: var(--get); }
+  .m-post   { background: var(--post); }
+  .m-put    { background: var(--put); }
+  .m-patch  { background: var(--patch); }
+  .m-delete { background: var(--delete); }
+
+  /* ── Contenido ───────────────────────────── */
+  main { flex: 1; height: 100vh; display: flex; flex-direction: column; }
+  iframe { border: 0; width: 100%; height: 100%; }
+  .welcome {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 10px;
+    color: var(--text-dim); text-align: center; padding: 40px;
+  }
+  .welcome h1 { color: var(--text); font-size: 22px; font-weight: 650; }
+  .welcome p { font-size: 14.5px; max-width: 460px; line-height: 1.6; }
+</style>
+</head>
+<body>
+
+<nav id="nav">
+  <div class="brand">
+    <div class="logo">P</div>
+    <div>
+      <div class="name">Portal de APIs</div>
+      <div class="sub">platform-contracts · interno</div>
+    </div>
+  </div>
+
+  <a class="nav-item" data-page="welcome">
+    <span class="icon"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg></span>
+    Inicio
+  </a>
+  <a class="nav-item disabled" title="Disponible cuando exista el primer cambio de contrato versionado">
+    <span class="icon"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg></span>
+    Changelog
+    <span class="badge">PRÓXIMO</span>
+  </a>
+
+  <div class="divider"></div>
+
+  <!-- ── Guías ──────────────────────────────── -->
+  <details class="group" open>
+    <summary class="group-header">
+      <span class="chevron"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span>
+      <span class="icon"><svg viewBox="0 0 24 24"><path d="M4 19V5a2 2 0 012-2h13v16H6a2 2 0 00-2 2z"/><path d="M4 19a2 2 0 002 2h13"/><path d="M9 7h6"/></svg></span>
+      Guías
+    </summary>
+    <div class="group-children">
+      <a class="nav-item" data-src="guias/alcance-stack.html">Alcance y stack tecnológico</a>
+      <a class="nav-item" data-src="guias/uirequest.html">Autenticación y UIRequest</a>
+      <a class="nav-item" data-src="guias/convenciones.html">Convenciones de API</a>
+      <a class="nav-item" data-src="guias/admin-cobertura.html">Cobertura del administrador</a>
+      <a class="nav-item" data-src="guias/personalizacion-empresa.html">Personalización de una Empresa</a>
+      <a class="nav-item" data-src="guias/gateway-autorizacion.html">Gateway: rutas y autorización</a>
+      <a class="nav-item" data-src="guias/gateway-rutas.html">APIs para construir Web y Admin</a>
+    </div>
+  </details>
+
+  <div class="divider"></div>
+
+  <!-- ── Core de Puntos ─────────────────────── -->
+  <details class="group" open>
+    <summary class="group-header">
+      <span class="chevron"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span>
+      <span class="icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2.5"/></svg></span>
+      Core de Puntos
+    </summary>
+    <div class="group-children">
+      <a class="nav-item" data-src="core-puntos.html">Introducción · v0.1.0</a>
+
+      <div class="tag-label">Saldo</div>
+      <a class="nav-item op" data-src="core-puntos.html" data-hash="tag/balance/operation/getBalance">
+        <span class="method m-get">GET</span>Saldo del participante</a>
+
+      <div class="tag-label">Movimientos</div>
+      <a class="nav-item op" data-src="core-puntos.html" data-hash="tag/movements/operation/listMovements">
+        <span class="method m-get">GET</span>Historial de movimientos</a>
+
+      <div class="tag-label">Canjes</div>
+      <a class="nav-item op" data-src="core-puntos.html" data-hash="tag/redemptions/operation/createRedemption">
+        <span class="method m-post">POST</span>Registrar un canje</a>
+      <a class="nav-item op" data-src="core-puntos.html" data-hash="tag/redemptions/operation/getRedemption">
+        <span class="method m-get">GET</span>Estado de un canje</a>
+      <a class="nav-item op" data-src="core-puntos.html" data-hash="tag/redemptions/operation/reverseRedemption">
+        <span class="method m-post">POST</span>Revertir un canje</a>
+
+      <div class="tag-label">Acumulación</div>
+      <a class="nav-item op" data-src="core-puntos.html" data-hash="tag/accruals/operation/createAccrual">
+        <span class="method m-post">POST</span>Acumular puntos</a>
+      <a class="nav-item op" data-src="core-puntos.html" data-hash="tag/accruals/operation/createBulkAccrual">
+        <span class="method m-post">POST</span>Carga masiva (batch)</a>
+      <a class="nav-item op" data-src="core-puntos.html" data-hash="tag/accruals/operation/getBulkAccrualStatus">
+        <span class="method m-get">GET</span>Estado de carga masiva</a>
+
+      <div class="tag-label">Canjes (admin)</div>
+      <a class="nav-item op" data-src="core-puntos.html" data-hash="tag/redemptions/operation/listRedemptions">
+        <span class="method m-get">GET</span>Listar canjes del programa</a>
+      <a class="nav-item op" data-src="core-puntos.html" data-hash="tag/redemptions/operation/getRedemptionItems">
+        <span class="method m-get">GET</span>Líneas de un canje</a>
+
+      <div class="tag-label">Reportería</div>
+      <a class="nav-item op" data-src="core-puntos.html" data-hash="tag/reports/operation/reportMovements">
+        <span class="method m-get">GET</span>Movimientos del programa</a>
+      <a class="nav-item op" data-src="core-puntos.html" data-hash="tag/reports/operation/reportAccountStatements">
+        <span class="method m-get">GET</span>Estados de cuenta</a>
+      <a class="nav-item op" data-src="core-puntos.html" data-hash="tag/reports/operation/reportRedeemedProducts">
+        <span class="method m-get">GET</span>Productos canjeados</a>
+    </div>
+  </details>
+
+  <!-- ── Participantes y Membresías ─────────── -->
+  <details class="group">
+    <summary class="group-header">
+      <span class="chevron"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span>
+      <span class="icon"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/><circle cx="17" cy="9" r="2.4"/><path d="M15.5 14.7c2.5.2 4.3 1.6 4.9 4.3"/></svg></span>
+      Core de Participantes
+    </summary>
+    <div class="group-children">
+      <a class="nav-item" data-src="participantes-membresias.html">Introducción · v0.1.0</a>
+
+      <div class="tag-label">Participantes</div>
+      <a class="nav-item op" data-src="participantes-membresias.html" data-hash="tag/participants/operation/registerParticipant">
+        <span class="method m-post">POST</span>Registrar participante</a>
+      <a class="nav-item op" data-src="participantes-membresias.html" data-hash="tag/participants/operation/listParticipants">
+        <span class="method m-get">GET</span>Listar / buscar</a>
+      <a class="nav-item op" data-src="participantes-membresias.html" data-hash="tag/participants/operation/getMyProfile">
+        <span class="method m-get">GET</span>Mi perfil</a>
+      <a class="nav-item op" data-src="participantes-membresias.html" data-hash="tag/participants/operation/getParticipant">
+        <span class="method m-get">GET</span>Detalle de participante</a>
+      <a class="nav-item op" data-src="participantes-membresias.html" data-hash="tag/participants/operation/updateParticipant">
+        <span class="method m-put">PUT</span>Actualizar perfil</a>
+      <a class="nav-item op" data-src="participantes-membresias.html" data-hash="tag/participants/operation/changeParticipantStatus">
+        <span class="method m-patch">PATCH</span>Cambiar estado</a>
+      <a class="nav-item op" data-src="participantes-membresias.html" data-hash="tag/participants/operation/approveParticipant">
+        <span class="method m-post">POST</span>Aprobar registro</a>
+      <a class="nav-item op" data-src="participantes-membresias.html" data-hash="tag/participants/operation/changeRedemptionStatus">
+        <span class="method m-patch">PATCH</span>Bloquear / habilitar canje</a>
+      <a class="nav-item op" data-src="participantes-membresias.html" data-hash="tag/participants/operation/changeParticipantCatalog">
+        <span class="method m-patch">PATCH</span>Cambiar de catálogo (tier)</a>
+
+      <div class="tag-label">Cargas masivas</div>
+      <a class="nav-item op" data-src="participantes-membresias.html" data-hash="tag/participants/operation/createParticipantBatch">
+        <span class="method m-post">POST</span>Alta masiva (batch)</a>
+      <a class="nav-item op" data-src="participantes-membresias.html" data-hash="tag/participants/operation/getParticipantBatchStatus">
+        <span class="method m-get">GET</span>Estado de alta masiva</a>
+      <a class="nav-item op" data-src="participantes-membresias.html" data-hash="tag/participants/operation/createParticipantStatusBatch">
+        <span class="method m-post">POST</span>Cambio masivo de estado</a>
+      <a class="nav-item op" data-src="participantes-membresias.html" data-hash="tag/participants/operation/getParticipantStatusBatchStatus">
+        <span class="method m-get">GET</span>Estado del cambio masivo</a>
+
+      <div class="tag-label">Membresías</div>
+      <a class="nav-item op" data-src="participantes-membresias.html" data-hash="tag/memberships/operation/listParticipantCompanies">
+        <span class="method m-get">GET</span>Empresas del participante</a>
+      <a class="nav-item op" data-src="participantes-membresias.html" data-hash="tag/memberships/operation/addParticipantToCompany">
+        <span class="method m-put">PUT</span>Asociar a empresa</a>
+      <a class="nav-item op" data-src="participantes-membresias.html" data-hash="tag/memberships/operation/removeParticipantFromCompany">
+        <span class="method m-delete">DEL</span>Quitar de empresa</a>
+
+    </div>
+  </details>
+
+  <!-- ── Core de Programa ───────────────────── -->
+  <details class="group">
+    <summary class="group-header">
+      <span class="chevron"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span>
+      <span class="icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8.5" stroke-dasharray="2.5 3"/></svg></span>
+      Core de Programa
+    </summary>
+    <div class="group-children">
+      <a class="nav-item" data-src="core-programa.html">Introducción · v0.1.0</a>
+
+      <div class="tag-label">Programas</div>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/programs/operation/createProgram">
+        <span class="method m-post">POST</span>Registrar programa</a>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/programs/operation/listPrograms">
+        <span class="method m-get">GET</span>Listar programas</a>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/programs/operation/getProgram">
+        <span class="method m-get">GET</span>Detalle de programa</a>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/programs/operation/changeProgramStatus">
+        <span class="method m-patch">PATCH</span>Cambiar estado</a>
+
+      <div class="tag-label">Empresas (registro único)</div>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/companies/operation/createCompany">
+        <span class="method m-post">POST</span>Registrar Empresa</a>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/companies/operation/listCompanies">
+        <span class="method m-get">GET</span>Listar Empresas</a>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/companies/operation/getCompany">
+        <span class="method m-get">GET</span>Detalle de Empresa</a>
+
+      <div class="tag-label">Módulos</div>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/modules/operation/updateModules">
+        <span class="method m-put">PUT</span>Actualizar módulos</a>
+
+      <div class="tag-label">Banners y popups</div>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/banners/operation/listBanners">
+        <span class="method m-get">GET</span>Listar banners</a>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/banners/operation/createBanner">
+        <span class="method m-post">POST</span>Crear banner</a>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/banners/operation/updateBanner">
+        <span class="method m-put">PUT</span>Actualizar banner</a>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/banners/operation/changeBannerStatus">
+        <span class="method m-patch">PATCH</span>Activar / desactivar</a>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/banners/operation/uploadBannerAsset">
+        <span class="method m-post">POST</span>Subir imagen de banner</a>
+
+      <div class="tag-label">Configuración (clave/valor)</div>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/settings/operation/listSettings">
+        <span class="method m-get">GET</span>Claves y valores del programa</a>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/settings/operation/updateSetting">
+        <span class="method m-put">PUT</span>Asignar valor de clave</a>
+
+      <div class="tag-label">Mailings (13 plantillas)</div>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/mail-templates/operation/listMailTemplates">
+        <span class="method m-get">GET</span>Listar plantillas y parámetros</a>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/mail-templates/operation/getMailTemplate">
+        <span class="method m-get">GET</span>Obtener plantilla (HTML)</a>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/mail-templates/operation/updateMailTemplate">
+        <span class="method m-put">PUT</span>Subir HTML de plantilla</a>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/mail-templates/operation/testSendMailTemplate">
+        <span class="method m-post">POST</span>Enviar prueba</a>
+
+      <div class="tag-label">Contenido (FAQs / TyC)</div>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/content/operation/listFaqs">
+        <span class="method m-get">GET</span>Listar FAQs</a>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/content/operation/createFaq">
+        <span class="method m-post">POST</span>Crear FAQ</a>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/content/operation/updateFaq">
+        <span class="method m-put">PUT</span>Actualizar FAQ</a>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/content/operation/deleteFaq">
+        <span class="method m-delete">DEL</span>Eliminar FAQ</a>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/content/operation/listTerms">
+        <span class="method m-get">GET</span>Listar TyC</a>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/content/operation/createTerm">
+        <span class="method m-post">POST</span>Publicar versión de TyC</a>
+
+      <div class="tag-label">Dominios (uso del Gateway)</div>
+      <a class="nav-item op" data-src="core-programa.html" data-hash="tag/domains/operation/getProgramByDomain">
+        <span class="method m-get">GET</span>Programa por dominio</a>
+    </div>
+  </details>
+
+  <!-- ── Core de Catálogo ───────────────────── -->
+  <details class="group">
+    <summary class="group-header">
+      <span class="chevron"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span>
+      <span class="icon"><svg viewBox="0 0 24 24"><path d="M4 7l8-4 8 4-8 4-8-4z"/><path d="M4 7v10l8 4 8-4V7"/><path d="M12 11v10"/></svg></span>
+      Core de Catálogo
+    </summary>
+    <div class="group-children">
+      <a class="nav-item" data-src="core-catalogo.html">Introducción · v0.1.0</a>
+
+      <div class="tag-label">Catálogos</div>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/catalogs/operation/createCatalog">
+        <span class="method m-post">POST</span>Crear catálogo</a>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/catalogs/operation/listCatalogs">
+        <span class="method m-get">GET</span>Listar catálogos</a>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/catalogs/operation/getCatalog">
+        <span class="method m-get">GET</span>Detalle de catálogo</a>
+
+      <div class="tag-label">Categorías</div>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/categories/operation/listCategories">
+        <span class="method m-get">GET</span>Árbol de categorías</a>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/categories/operation/createCategory">
+        <span class="method m-post">POST</span>Crear categoría</a>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/categories/operation/updateCategory">
+        <span class="method m-put">PUT</span>Actualizar categoría</a>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/categories/operation/changeCategoryStatus">
+        <span class="method m-patch">PATCH</span>Activar / desactivar categoría</a>
+
+      <div class="tag-label">Productos</div>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/products/operation/listProducts">
+        <span class="method m-get">GET</span>Listar productos</a>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/products/operation/getProduct">
+        <span class="method m-get">GET</span>Detalle de producto</a>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/products/operation/createProduct">
+        <span class="method m-post">POST</span>Crear producto</a>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/products/operation/updateProduct">
+        <span class="method m-put">PUT</span>Actualizar producto</a>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/products/operation/changeProductStatus">
+        <span class="method m-patch">PATCH</span>Activar / desactivar</a>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/products/operation/bulkUpsertProducts">
+        <span class="method m-post">POST</span>Carga masiva (batch)</a>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/products/operation/getBulkProductsStatus">
+        <span class="method m-get">GET</span>Estado de carga masiva</a>
+
+      <div class="tag-label">Disponibilidad</div>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/availability/operation/getAvailability">
+        <span class="method m-get">GET</span>Disponibilidad de producto</a>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/availability/operation/updateStock">
+        <span class="method m-put">PUT</span>Fijar stock (admin)</a>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/availability/operation/decrementStock">
+        <span class="method m-post">POST</span>Descontar stock (canje)</a>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/availability/operation/restoreStock">
+        <span class="method m-post">POST</span>Restaurar stock (reverso)</a>
+
+      <div class="tag-label">Assets (imágenes / PDFs)</div>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/assets/operation/uploadAsset">
+        <span class="method m-post">POST</span>Subir asset individual</a>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/assets/operation/createAssetBatch">
+        <span class="method m-post">POST</span>Carga masiva (ZIP/RAR)</a>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/assets/operation/getAssetBatchStatus">
+        <span class="method m-get">GET</span>Estado de carga de assets</a>
+
+      <div class="tag-label">Merchandising</div>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/merchandising/operation/listFeaturedProducts">
+        <span class="method m-get">GET</span>Destacados</a>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/merchandising/operation/addFeaturedProduct">
+        <span class="method m-put">PUT</span>Marcar destacado</a>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/merchandising/operation/removeFeaturedProduct">
+        <span class="method m-delete">DEL</span>Quitar destacado</a>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/merchandising/operation/listPromotedProducts">
+        <span class="method m-get">GET</span>En promoción</a>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/merchandising/operation/addPromotedProduct">
+        <span class="method m-put">PUT</span>Marcar promoción</a>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/merchandising/operation/removePromotedProduct">
+        <span class="method m-delete">DEL</span>Quitar promoción</a>
+
+      <div class="tag-label">Descuentos</div>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/discounts/operation/listDiscounts">
+        <span class="method m-get">GET</span>Listar descuentos</a>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/discounts/operation/createDiscount">
+        <span class="method m-post">POST</span>Crear descuento</a>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/discounts/operation/updateDiscount">
+        <span class="method m-put">PUT</span>Actualizar descuento</a>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/discounts/operation/changeDiscountStatus">
+        <span class="method m-patch">PATCH</span>Activar / desactivar</a>
+
+      <div class="tag-label">Branding del tier</div>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/branding/operation/updateBranding">
+        <span class="method m-put">PUT</span>Actualizar branding</a>
+      <a class="nav-item op" data-src="core-catalogo.html" data-hash="tag/branding/operation/uploadFontAsset">
+        <span class="method m-post">POST</span>Subir fuente propia</a>
+
+    </div>
+  </details>
+
+  <details class="group">
+    <summary class="group-header">
+      <span class="chevron"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span>
+      <span class="icon"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/><path d="M7 15h4"/></svg></span>
+      Gateway · API externa
+    </summary>
+    <div class="group-children">
+      <a class="nav-item" data-src="api-gateway.html">Introducción · v0.1.0</a>
+      <a class="nav-item" data-src="guias/gateway-autorizacion.html">Rutas first-party y autorización</a>
+      <a class="nav-item" data-src="guias/gateway-rutas.html">APIs para construir Web y Admin</a>
+
+      <div class="tag-label">API externa · Puntos</div>
+      <a class="nav-item op" data-src="api-gateway.html" data-hash="tag/points/operation/getExternalBalance">
+        <span class="method m-get">GET</span>Saldo por documento</a>
+      <a class="nav-item op" data-src="api-gateway.html" data-hash="tag/points/operation/listExternalMovements">
+        <span class="method m-get">GET</span>Movimientos por documento</a>
+      <a class="nav-item op" data-src="api-gateway.html" data-hash="tag/points/operation/createExternalAccrual">
+        <span class="method m-post">POST</span>Acreditar puntos</a>
+      <a class="nav-item op" data-src="api-gateway.html" data-hash="tag/points/operation/createExternalRedemption">
+        <span class="method m-post">POST</span>Ejecutar canje</a>
+
+      <div class="tag-label">API externa · Catálogo</div>
+      <a class="nav-item op" data-src="api-gateway.html" data-hash="tag/catalog/operation/listExternalProducts">
+        <span class="method m-get">GET</span>Listar productos</a>
+      <a class="nav-item op" data-src="api-gateway.html" data-hash="tag/catalog/operation/getExternalProduct">
+        <span class="method m-get">GET</span>Detalle de producto</a>
+    </div>
+  </details>
+
+  <div class="divider"></div>
+
+  <details class="group">
+    <summary class="group-header">
+      <span class="chevron"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span>
+      <span class="icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></svg></span>
+      Gobierno
+    </summary>
+    <div class="group-children">
+      <a class="nav-item" data-src="guias/convenciones.html">Style guide de API</a>
+      <a class="nav-item" data-src="guias/adrs.html">ADRs (16 decisiones)</a>
+    </div>
+  </details>
+</nav>
+
+<div id="nav-resizer" title="Arrastra para redimensionar el menú · doble clic para restablecer"></div>
+<main>
+  <div class="welcome" id="welcome">
+    <h1>Portal de APIs — Promotick</h1>
+    <p>Documentación Contract-First de la plataforma de puntos.
+       Selecciona una API o un endpoint en el menú para ver su referencia,
+       generada desde el contrato OpenAPI versionado en <code>platform-contracts</code>.</p>
+  </div>
+  <iframe id="frame" style="display:none" title="Referencia de API"></iframe>
+</main>
+
+<script>
+  const frame = document.getElementById('frame');
+  const welcome = document.getElementById('welcome');
+  const items = document.querySelectorAll('.nav-item[data-src], .nav-item[data-page]');
+  let currentBase = null;
+
+  function navigate(item) {
+    items.forEach(i => i.classList.remove('active'));
+    item.classList.add('active');
+
+    if (item.dataset.page === 'welcome') {
+      frame.style.display = 'none';
+      welcome.style.display = 'flex';
+      currentBase = null;
+      return;
+    }
+
+    welcome.style.display = 'none';
+    frame.style.display = 'block';
+
+    const base = item.dataset.src;
+    const hash = item.dataset.hash || '';
+    const url = hash ? base + '#' + hash : base;
+
+    if (currentBase === base && hash) {
+      // Mismo documento: navegación por fragmento, sin recargar Redoc
+      try {
+        frame.contentWindow.location.hash = hash;
+        return;
+      } catch (e) { /* fallback abajo */ }
+    }
+    frame.src = url;
+    currentBase = base;
+  }
+
+  items.forEach(item => item.addEventListener('click', () => {
+    navigate(item);
+    try { localStorage.setItem('portal-last', JSON.stringify({src: item.dataset.src || '', hash: item.dataset.hash || '', page: item.dataset.page || ''})); } catch (e) {}
+  }));
+
+  // ── Divisor redimensionable del menú ──
+  const navRz = document.getElementById('nav-resizer');
+  const rootStyle = document.documentElement.style;
+  const savedW = parseInt(localStorage.getItem('portal-sidebar-w'), 10);
+  if (savedW >= 240 && savedW <= 560) rootStyle.setProperty('--sidebar-w', savedW + 'px');
+
+  let navDragging = false;
+  navRz.addEventListener('pointerdown', e => {
+    navDragging = true; navRz.setPointerCapture(e.pointerId);
+    document.body.classList.add('nav-dragging');
+  });
+  navRz.addEventListener('pointermove', e => {
+    if (!navDragging) return;
+    const w = Math.min(560, Math.max(240, Math.round(e.clientX)));
+    rootStyle.setProperty('--sidebar-w', w + 'px');
+  });
+  navRz.addEventListener('pointerup', e => {
+    if (!navDragging) return;
+    navDragging = false; document.body.classList.remove('nav-dragging');
+    const w = Math.min(560, Math.max(240, Math.round(e.clientX)));
+    try { localStorage.setItem('portal-sidebar-w', w); } catch (err) {}
+  });
+  navRz.addEventListener('dblclick', () => {
+    rootStyle.setProperty('--sidebar-w', '320px');
+    try { localStorage.setItem('portal-sidebar-w', 320); } catch (err) {}
+  });
+
+  // Restaura la última vista y abre su grupo
+  try {
+    const last = JSON.parse(localStorage.getItem('portal-last') || 'null');
+    if (last && last.src) {
+      const sel = last.hash
+        ? `.nav-item[data-src="${last.src}"][data-hash="${last.hash}"]`
+        : `.nav-item[data-src="${last.src}"]:not([data-hash])`;
+      const item = document.querySelector(sel);
+      if (item) {
+        const group = item.closest('details.group');
+        if (group) group.open = true;
+        navigate(item);
+      }
+    }
+  } catch (e) {}
+</script>
+
+</body>
+</html>

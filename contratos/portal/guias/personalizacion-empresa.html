@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Personalización por catálogo (tier)</title>
+<link rel="stylesheet" href="_estilo.css">
+<style>
+  .ep { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11.5px; color: var(--text-dim); }
+</style>
+</head>
+<body>
+<article style="max-width:1000px">
+  <div class="eyebrow">Guía · Configuración por Empresa/Programa</div>
+  <h1>Personalización por catálogo (tier)</h1>
+  <p class="lead"><strong>La personalización vive en el catálogo (tier) — ADR-018.</strong>
+  Cada participante está asignado a un catálogo, y ese catálogo define su experiencia
+  completa: branding, módulos, contenido, mailings y surtido. El programa es la cáscara
+  del tenant (dominio, Empresas, settings operativos). Todo aplica
+  <strong>en runtime, sin redeploy</strong>.</p>
+
+  <h2>1 · Identidad visual (branding)</h2>
+  <table>
+    <tr><th>Qué personaliza</th><th>Dónde</th></tr>
+    <tr><td>Logo principal y variante para fondos oscuros</td><td class="ep">PUT /catalogs/{id}/branding → logoUrl, logoDarkUrl</td></tr>
+    <tr><td><strong>Favicon</strong> de la web</td><td class="ep">PUT /catalogs/{id}/branding → faviconUrl</td></tr>
+    <tr><td><strong>Logo del footer</strong> (web y mailings)</td><td class="ep">PUT /catalogs/{id}/branding → logoFooterUrl</td></tr>
+    <tr><td>Tipografía — librería curada, o <strong>upload de fuente propia</strong> si no existe (ADR-012a)</td><td class="ep">branding → fontFamily · POST /catalogs/{id}/font-assets</td></tr>
+    <tr><td>Paleta de colores (primario, secundario, fondo — con validación de contraste)</td><td class="ep">branding → colors</td></tr>
+    <tr><td>Imagen de bienvenida y popup de inicio</td><td class="ep">branding → welcomeImageUrl, popupImageUrl</td></tr>
+  </table>
+
+  <h2>2 · Dominio y módulos</h2>
+  <table>
+    <tr><th>Qué personaliza</th><th>Dónde</th></tr>
+    <tr><td>Dominio/subdominio de la web (subdominio Promotick; dominio propio = ADR-012b pendiente)</td><td class="ep">POST /programs → domain</td></tr>
+    <tr><td>Módulos visibles: catálogo, puntos, cotizaciones, capacitaciones, metas, facturas, encuestas, campañas, referidos</td><td class="ep">PUT /catalogs/{id}/modules</td></tr>
+  </table>
+
+  <h2>3 · Contenido de la web</h2>
+  <table>
+    <tr><th>Qué personaliza</th><th>Dónde</th></tr>
+    <tr><td>Banners del home, banner flotante y popups — con vigencia, orden y targeting por segmento</td><td class="ep">/catalogs/{id}/banners (imagen vía /catalogs/{id}/assets)</td></tr>
+    <tr><td>FAQs (con export a Excel)</td><td class="ep">/catalogs/{id}/faqs</td></tr>
+    <tr><td>Términos y condiciones — versionados e inmutables (publish-only)</td><td class="ep">/catalogs/{id}/terms</td></tr>
+  </table>
+
+  <h2>4 · Mailings (13 plantillas)</h2>
+  <table>
+    <tr><th>Qué personaliza</th><th>Dónde</th></tr>
+    <tr><td>El HTML de cada uno de los 13 mailings (diseñado externamente, subido por el admin, placeholders validados) + asunto + prueba de envío real</td><td class="ep">/catalogs/{id}/mail-templates/{tipo} · …/test-send</td></tr>
+  </table>
+
+  <h2>5 · Catálogo</h2>
+  <table>
+    <tr><th>Qué personaliza</th><th>Dónde</th></tr>
+    <tr><td><strong>Niveles de categorías</strong> permitidos (1 a 4; default 2)</td><td class="ep">POST /catalogs → maxCategoryDepth (Core de Catálogo)</td></tr>
+    <tr><td>Categorías con imagen, productos, marcas, precios en puntos, promociones y destacados, descuentos, stock y regla de frecuencia de canje</td><td class="ep">Core de Catálogo (todo el contrato)</td></tr>
+  </table>
+
+  <h2>6 · Reglas del programa</h2>
+  <table>
+    <tr><th>Qué personaliza</th><th>Dónde</th></tr>
+    <tr><td>Empresas del programa (registro único, ADR-005) y membresías de participantes</td><td class="ep">/programs/{id}/companies (Programa) · membresías (Participantes)</td></tr>
+    <tr><td>Política de vencimiento de puntos y aceleradores (multiplicadores)</td><td class="ep">Backlog v0.2 — endpoints ya propuestos en la matriz de cobertura</td></tr>
+  </table>
+
+  <h2>7 · Configuración operativa (clave/valor tipada)</h2>
+  <table>
+    <tr><th>Qué personaliza</th><th>Dónde</th></tr>
+    <tr><td>Copia de canje al ejecutivo Promotick, destinatario del formulario de contacto, teléfono visible, remitente de mailings, exigencia de TyC al canjear, aviso de vencimiento, timeout de sesión — claves DECLARADAS por la plataforma, valores validados por tipo</td><td class="ep">GET/PUT /programs/{id}/settings</td></tr>
+  </table>
+
+  <h2>8 · Campos del participante por tier (ADR-019)</h2>
+  <p>El catálogo (tier) también define <strong>el formulario del participante</strong>:
+  qué datos se piden, cuáles son obligatorios y con qué mensaje de error falla cada uno.
+  Es <strong>una única definición</strong> (<span class="ep">PUT /profile-schemas/{catalogId}</span>,
+  Core de Participantes) de la que derivan <strong>tres superficies</strong>, siempre en
+  sincronía:</p>
+  <table>
+    <tr><th>Superficie derivada</th><th>Dónde</th></tr>
+    <tr><td><strong>Formulario web</strong> — registro, primer ingreso (mientras <code>profileComplete=false</code> la web fuerza completar los requeridos que falten) y "Mi perfil" (edición posterior), render dinámico</td><td class="ep">GET /profile-schemas/{catalogId} · PATCH /participants/me</td></tr>
+    <tr><td><strong>Validación backend</strong> — en registro, edición y cada fila del Excel; el 422 devuelve el <strong>mensaje de error configurado por campo</strong> tal cual</td><td class="ep">422 ValidationProblem → fields[].message</td></tr>
+    <tr><td><strong>Plantilla XLSX de carga masiva</strong> — generada desde el esquema: núcleo + campos activos en su orden, requeridos con <code>*</code>, SELECT con dropdown</td><td class="ep">GET /profile-schemas/{catalogId}/import-template</td></tr>
+  </table>
+  <table>
+    <tr><th>Qué personaliza</th><th>Dónde</th></tr>
+    <tr><td>Campos dinámicos por tier — tipos <code>TEXT, NUMBER, DATE, EMAIL, PHONE, SELECT, MULTI_SELECT, BOOLEAN, FILE</code> — con etiqueta, orden, obligatoriedad, quién lo edita (participante/admin) y mensaje de error propio. Un campo nunca se borra: se <strong>archiva</strong></td><td class="ep">PUT /profile-schemas/{catalogId}</td></tr>
+    <tr><td><strong>Segmentación</strong> (concesionario, distribuidor, tipo de participante…) como campos SELECT: opciones cargadas <strong>a mano</strong> (inline en el PUT) <strong>o por Excel</strong></td><td class="ep">POST /profile-schemas/{catalogId}/fields/{fieldKey}/option-batches</td></tr>
+  </table>
+  <div class="callout">
+    <strong>Núcleo inmutable:</strong> 5 campos existen siempre y nadie los quita —
+    <code>documentType</code>, <code>documentNumber</code>, <code>firstName</code>,
+    <code>lastName</code>, <code>email</code>. Todo lo demás es dinámico. Las fechas
+    tipo "fecha de ingreso" NO se configuran como campos: son auditoría del sistema
+    (<code>createdAt</code>, <code>profileCompletedAt</code>).
+  </div>
+
+  <h2>¿Branding distinto por catálogo? — SÍ, es el modelo (ADR-018)</h2>
+  <p>Cada catálogo (tier) tiene su propio branding, módulos, contenido y mailings —
+  exactamente como el monolito wilson (donde <code>Catalogo</code> llevaba
+  <code>logoSegmento</code>, imágenes y flags). Un programa puede tener N tiers
+  bajo el mismo dominio y <strong>el mismo saldo de puntos</strong>: el participante
+  está asignado a su tier (<code>Participant.catalogId</code>) y el Gateway pone ese
+  <code>catalogId</code> en el <code>UIRequest</code>; el visitante anónimo ve el
+  <code>defaultCatalogId</code> del programa. El upgrade/downgrade de tier es
+  <code>PATCH /participants/{id}/catalog</code> y no toca el saldo.</p>
+
+  <div class="callout">
+    <strong>Aclaración de alcance:</strong> esta personalización es de la Empresa
+    <em>dueña de un programa</em> (el tenant). Una Empresa que solo <em>agrupa
+    participantes</em> dentro del programa de otro NO tiene personalización visual
+    propia — hoy solo puede recibir contenido dirigido vía el <code>segmentId</code>
+    de los banners. Si el negocio llegara a necesitar personalización POR Empresa-agrupación
+    (ej. un banner o catálogo distinto por distribuidora), sería una extensión nueva:
+    decisión de producto, no está contratada.
+  </div>
+</article>
+</body>
+</html>

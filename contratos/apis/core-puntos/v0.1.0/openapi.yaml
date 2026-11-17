@@ -1,0 +1,2471 @@
+openapi: 3.0.3
+
+info:
+  title: Core de Puntos
+  version: 0.1.0
+  description: |
+    API interna del Core de Puntos — dueño único de saldo, movimientos,
+    acumulación y débito/canje de puntos.
+
+    **Exposición de red:** esta API es INTERNA (VPC privada, mTLS).
+    Nunca se expone a internet: todo consumidor (Web de Puntos, Admin de Puntos,
+    Web SaaS de Puntos, clientes externos) la alcanza únicamente a través del
+    API Gateway, que resuelve y firma el `UIRequest` (tenant → programa → catálogo)
+    antes de reenviar cada request.
+
+    **Contract-First:** este documento es la especificación que la implementación
+    Quarkus debe satisfacer (stubs generados con openapi-generator). El contrato
+    manda: si el código diverge, se corrige el código.
+
+    **Este Core NO registra participantes.** El registro vive únicamente en el
+    Core de Participantes (slug participantes-membresias; llave de perfil:
+    documentType + documentNumber + programId). Este Core mantiene la **cuenta
+    de puntos** de cada participante, creada automáticamente al consumir el
+    evento `participant.registered.v1` de Kafka (o de forma perezosa en la
+    primera acumulación). Un `participantId` referenciado aquí siempre proviene
+    de ese servicio.
+
+    <details><summary>Nota de migración (monolito wilson-ec)</summary>
+    Cada operación incluye, en un desplegable como este, qué SP/función PL-pgSQL
+    legacy reemplaza — trazabilidad durante el Strangler Fig (documento de
+    arquitectura, secciones 12 y 18).
+    </details>
+  contact:
+    name: Equipo Core de Puntos — Promotick
+  license:
+    name: Propietario — uso interno Promotick
+    url: https://www.promotick.com
+  x-audience: internal
+  x-lifecycle: draft
+
+servers:
+  - url: http://core-puntos.internal/api/v1
+    description: Red privada (solo alcanzable desde el API Gateway vía mTLS)
+
+tags:
+  - name: balance
+    description: Consulta de saldo del participante (reemplaza fn_puntos_*)
+  - name: movements
+    description: Historial de movimientos (reemplaza sp_participante_transaccion_listar/_contar)
+  - name: redemptions
+    description: Débito/canje de puntos (reemplaza sp_participante_puntos_canje_registrar)
+  - name: accruals
+    description: Acumulación de puntos, individual y masiva (reemplaza sp_carga_puntos_excel, sp_transaccion_registrar_web)
+  - name: jobs
+    description: Procesos programados del programa (cierre de periodo, vencimiento, estados de cuenta) — ejecución manual y auditoría de corridas (reemplaza CronController)
+  - name: expiration
+    description: Política de vencimiento de puntos y recordatorios de caducidad (reemplaza FechaVencimientoController, EnvioMailCaducidadController)
+  - name: accelerators
+    description: Aceleradores — campañas multiplicadoras de acumulación (reemplaza sp_acelerador_listar/_actualizar)
+  - name: reports
+    description: Reportería administrativa del programa — vistas transversales y exportación a Excel
+
+security:
+  - internalAuth: []
+
+paths:
+  /points/balance:
+    get:
+      operationId: getBalance
+      tags: [balance]
+      summary: Saldo actual del participante
+      description: |
+        Devuelve el saldo consolidado del participante en el programa resuelto
+        por el `UIRequest`, con su desglose completo (disponible, acumulado,
+        canjeado, pendiente y vencido) en una sola respuesta.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>fn_puntos_disponibles</code> y la familia <code>fn_puntos_calcular_*</code>:
+        el desglose se obtenía en seis funciones SQL separadas.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-puntos.internal/api/v1/points/balance?participantId=prt_8f2c1a" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: participantId
+          in: query
+          required: true
+          description: >
+            Identificador del participante. El Gateway garantiza que pertenece
+            al tenant del `UIRequest`; este servicio revalida la pertenencia.
+          schema:
+            type: string
+            example: "prt_8f2c1a"
+      responses:
+        '200':
+          description: Saldo del participante
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Balance'
+              examples:
+                conSaldo:
+                  summary: Participante con saldo activo
+                  value:
+                    participantId: "prt_8f2c1a"
+                    programId: "prg_wilson-ec"
+                    available: 12500
+                    accrued: 30000
+                    redeemed: 15000
+                    pending: 2000
+                    expired: 500
+                    lastUpdatedAt: "2026-08-15T14:30:00Z"
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /points/movements:
+    get:
+      operationId: listMovements
+      tags: [movements]
+      summary: Historial paginado de movimientos
+      description: |
+        Historial de movimientos del participante, paginado y filtrable por tipo
+        y rango de fechas.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>sp_participante_transaccion_listar</code> y
+        <code>sp_participante_transaccion_contar</code> (patrón dual listar/contar)
+        con una sola respuesta paginada.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-puntos.internal/api/v1/points/movements?participantId=prt_8f2c1a&type=CANJE_NORMAL&page=0&size=20" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: participantId
+          in: query
+          required: true
+          description: >
+            Identificador del participante. El Gateway garantiza que pertenece
+            al tenant del `UIRequest`; este servicio revalida la pertenencia.
+          schema:
+            type: string
+            example: "prt_8f2c1a"
+        - name: type
+          in: query
+          required: false
+          description: Filtra por tipo de movimiento (vocabulario del enum TIPO_ORIGEN del monolito).
+          schema:
+            $ref: '#/components/schemas/MovementType'
+        - name: from
+          in: query
+          required: false
+          description: Fecha inicial del rango (inclusive).
+          schema:
+            type: string
+            format: date
+            example: "2026-01-01"
+        - name: to
+          in: query
+          required: false
+          description: Fecha final del rango (inclusive).
+          schema:
+            type: string
+            format: date
+            example: "2026-08-17"
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de movimientos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MovementPage'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /points/movements/{movementId}/reversal:
+    post:
+      operationId: reverseMovement
+      tags: [movements]
+      summary: Revertir una carga acreditada (REVERCION_CARGA)
+      description: |
+        Retira los puntos de una acumulación previamente registrada, generando
+        un movimiento de tipo `REVERCION_CARGA` con su motivo — el simétrico
+        del reverso de canje ya contratado.
+
+        **El ledger es inmutable:** "editar una venta" NO existe como
+        operación — se modela como reverso de la carga equivocada + nueva
+        acumulación con los datos correctos (dos movimientos auditables).
+
+        Reglas:
+        - Solo se revierten movimientos de **acreditación** (`CARGA_MANUAL`) —
+          incluidos los generados por una fila del bulk de acumulación; el
+          `BatchStatus` del lote original queda intacto (el reverso es un
+          movimiento nuevo, no una edición del lote). Para canjes usa
+          `POST /points/redemptions/{redemptionId}/reversal`.
+        - El reverso retira **exactamente los puntos que el movimiento original
+          acreditó** — si tuvo acelerador, retira la base multiplicada por el
+          factor, y hereda el `acceleratorId` del original (trazabilidad).
+        - Un movimiento ya revertido responde `409` (`movement-already-reversed`).
+        - Si el participante ya gastó los puntos y el disponible no alcanza
+          para retirarlos, responde `422` (`insufficient-balance`) — el saldo
+          nunca queda negativo. **REQUIERE VALIDACIÓN de negocio** si en ese
+          caso debe permitirse saldo negativo o reverso parcial.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>ReporteVentasController</code> (editar-venta,
+        borrar-ventas) y <code>ReporteAccionesController</code> (editar,
+        borrar): el monolito edita/borra filas del ledger en caliente; aquí
+        toda corrección deja rastro.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-puntos.internal/api/v1/points/movements/mov_01j6b7/reversal" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 8a1d3f22-5c4b-4e7d-8f30-bcd234efa567" \
+              -H "Content-Type: application/json" \
+              -d '{"reason":"Venta duplicada en la carga de agosto"}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: movementId
+          in: path
+          required: true
+          description: Movimiento de acreditación a revertir.
+          schema:
+            type: string
+            example: "mov_01j6b7"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReversalRequest'
+            examples:
+              ventaDuplicada:
+                summary: Reverso de una venta cargada dos veces
+                value:
+                  reason: "Venta duplicada en la carga de agosto"
+      responses:
+        '201':
+          description: Reverso registrado; los puntos fueron retirados.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Movement'
+              examples:
+                reversoDeCarga:
+                  summary: Movimiento REVERCION_CARGA generado
+                  value:
+                    id: "mov_01j6c9"
+                    participantId: "prt_8f2c1a"
+                    type: REVERCION_CARGA
+                    points: -1000
+                    balanceAfter: 11500
+                    reference:
+                      type: INVOICE
+                      id: "fac-000123"
+                    acceleratorId: null
+                    channel: ADMIN
+                    createdBy: "usr_admin_042"
+                    createdAt: "2026-08-18T11:20:00Z"
+        '200':
+          description: >
+            Repetición idempotente (misma `Idempotency-Key`); se devuelve el
+            reverso original sin retirar puntos de nuevo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Movement'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: >
+            El movimiento ya fue revertido (`movement-already-reversed`), o la
+            misma `Idempotency-Key` fue usada con un cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: >
+            El movimiento no es una acreditación reversible
+            (`movement-not-reversible`), o el disponible del participante no
+            alcanza para retirar los puntos (`insufficient-balance`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /points/redemptions:
+    post:
+      operationId: createRedemption
+      tags: [redemptions]
+      summary: Registrar un canje (débito de puntos)
+      description: |
+        Debita puntos del participante de forma atómica.
+
+        **Idempotencia obligatoria:** el header `Idempotency-Key` es requerido.
+        Reintentar con la misma key devuelve el mismo resultado sin debitar
+        dos veces (previene doble descuento ante reintentos del Gateway o timeouts).
+
+        **Efectos asíncronos:** al confirmar, publica `points.redeemed.v1` en Kafka
+        (Mailing/Netsuite consumers). La respuesta NO espera esos efectos.
+
+        **Stock:** este servicio NO valida stock — esa responsabilidad es del
+        Core de Catálogo, orquestado por el flujo de checkout antes de llamar aquí.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>sp_participante_puntos_canje_registrar</code>. Sus códigos
+        de retorno numéricos se traducen así: <code>-1</code> participante no existe →
+        404 (participant-not-found); <code>-2</code> origen no válido → 422 (invalid-origin);
+        <code>-3</code> sin puntos disponibles → 422 (insufficient-balance);
+        <code>-4</code> error al registrar transacción → 500.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-puntos.internal/api/v1/points/redemptions" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 7f9c2e10-4b3a-4f6d-9e21-abc123def456" \
+              -H "Content-Type: application/json" \
+              -d '{"participantId":"prt_8f2c1a","points":4500,"origin":"CANJE_NORMAL","reference":{"type":"ORDER","id":"ord_20260817_0042"}}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RedemptionRequest'
+            examples:
+              canjeNormal:
+                summary: Canje estándar desde la web
+                value:
+                  participantId: "prt_8f2c1a"
+                  points: 4500
+                  origin: CANJE_NORMAL
+                  reference:
+                    type: ORDER
+                    id: "ord_20260817_0042"
+      responses:
+        '201':
+          description: Canje registrado; los puntos fueron debitados.
+          headers:
+            Location:
+              description: URL del canje creado.
+              schema:
+                type: string
+                example: /api/v1/points/redemptions/rdm_01j5x2
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Redemption'
+        '200':
+          description: >
+            Repetición idempotente: ya existía un canje con esta `Idempotency-Key`;
+            se devuelve el resultado original sin debitar de nuevo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Redemption'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: >
+            La misma `Idempotency-Key` fue usada con un cuerpo diferente
+            (conflicto de reutilización de key).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: >
+            Regla de negocio no satisfecha — saldo insuficiente
+            (`insufficient-balance`), origen inválido (`invalid-origin`)
+            o participante deshabilitado (`participant-disabled`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                saldoInsuficiente:
+                  summary: Sin puntos disponibles (código -3 del SP legacy)
+                  value:
+                    type: "https://apis.promotick.com/problems/insufficient-balance"
+                    title: "Saldo insuficiente"
+                    status: 422
+                    detail: "El participante tiene 1200 puntos disponibles; el canje requiere 4500."
+                    correlationId: "c0rr-1234"
+        '500': { $ref: '#/components/responses/InternalError' }
+
+    get:
+      operationId: listRedemptions
+      tags: [redemptions]
+      summary: Listar canjes del programa (uso administrativo)
+      description: |
+        Listado paginado de TODOS los canjes del programa del `UIRequest`,
+        filtrable por rango de fechas, estado y canal de origen. Es la vista
+        que alimenta la reportería de pedidos del backoffice. Con
+        `format=xlsx` exporta el listado a Excel; con `discountId` se
+        convierte en el reporte de descuentos canjeados (pedido, cupón y
+        puntos descontados).
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza los reportes <code>sp_reporte_pedido_*</code> y el filtro de
+        canjes externos (canal <code>API_EXTERNA</code>).
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-puntos.internal/api/v1/points/redemptions?from=2026-08-01&to=2026-08-17&status=CONFIRMED&channel=WEB&page=0&size=20" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: from
+          in: query
+          required: false
+          schema: { type: string, format: date, example: "2026-08-01" }
+        - name: to
+          in: query
+          required: false
+          schema: { type: string, format: date, example: "2026-08-17" }
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [CONFIRMED, REVERSED] }
+        - name: channel
+          in: query
+          required: false
+          description: Canal que originó el canje.
+          schema:
+            $ref: '#/components/schemas/Channel'
+        - name: discountId
+          in: query
+          required: false
+          description: >
+            Solo canjes donde se aplicó este descuento/cupón — con format=xlsx
+            es el reporte de descuentos canjeados del backoffice.
+          schema:
+            type: string
+            example: "dsc_bienvenida_10"
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Format'
+      responses:
+        '200':
+          description: Página de canjes del programa (json) o archivo de exportación (xlsx)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RedemptionPage'
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /points/redemptions/{redemptionId}:
+    get:
+      operationId: getRedemption
+      tags: [redemptions]
+      summary: Consultar estado de un canje
+      description: >
+        Devuelve el detalle y estado actual de un canje (CONFIRMED/REVERSED),
+        validando que pertenece al tenant del UIRequest.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-puntos.internal/api/v1/points/redemptions/rdm_01j5x2" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: redemptionId
+          in: path
+          required: true
+          schema:
+            type: string
+            example: "rdm_01j5x2"
+      responses:
+        '200':
+          description: Detalle del canje
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Redemption'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /points/redemptions/{redemptionId}/reversal:
+    post:
+      operationId: reverseRedemption
+      tags: [redemptions]
+      summary: Revertir un canje (REVERCION_CANJE)
+      description: |
+        Devuelve los puntos de un canje previamente registrado, generando un
+        movimiento de tipo `REVERCION_CANJE`.
+
+        **REQUIERE VALIDACIÓN de negocio:** confirmar reglas del reverso
+        (ventana de tiempo, quién autoriza) antes de implementar.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        El tipo <code>REVERCION_CANJE</code> existe en el enum TIPO_ORIGEN pero no
+        se encontró el flujo que lo invoca (documento de arquitectura, sección 12).
+        El contrato se define ya para no romper compatibilidad después.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-puntos.internal/api/v1/points/redemptions/rdm_01j5x2/reversal" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 7f9c2e10-4b3a-4f6d-9e21-abc123def456" \
+              -H "Content-Type: application/json" \
+              -d '{"reason":"Pedido rechazado por Netsuite"}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: redemptionId
+          in: path
+          required: true
+          schema:
+            type: string
+            example: "rdm_01j5x2"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReversalRequest'
+      responses:
+        '201':
+          description: Reverso registrado; los puntos fueron devueltos.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Movement'
+        '200':
+          description: >
+            Repetición idempotente (misma `Idempotency-Key`); se devuelve el
+            reverso original sin devolver puntos de nuevo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Movement'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: >
+            El canje ya fue revertido previamente, o la misma `Idempotency-Key`
+            fue usada con un cuerpo diferente (conflicto de reutilización de key).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: El canje no es reversible según las reglas del programa.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /points/accruals:
+    post:
+      operationId: createAccrual
+      tags: [accruals]
+      summary: Acumular puntos (registro individual)
+      description: |
+        Acredita puntos a un participante (carga manual).
+
+        Al confirmar, publica `points.accrued.v1` en Kafka (notificación al
+        participante vía Mailing Consumer).
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Cubre el origen de acumulación legacy de carga manual desde Admin
+        (<code>CARGA_MANUAL</code>).
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-puntos.internal/api/v1/points/accruals" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 7f9c2e10-4b3a-4f6d-9e21-abc123def456" \
+              -H "Content-Type: application/json" \
+              -d '{"participantId":"prt_8f2c1a","points":1000,"origin":"CARGA_MANUAL","reference":{"type":"INVOICE","id":"fac-000123"},"effectiveDate":"2026-08-17"}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccrualRequest'
+            examples:
+              cargaManual:
+                summary: Carga manual desde Admin de Puntos
+                value:
+                  participantId: "prt_8f2c1a"
+                  points: 1000
+                  origin: CARGA_MANUAL
+                  reference:
+                    type: INVOICE
+                    id: "fac-000123"
+                  effectiveDate: "2026-08-17"
+      responses:
+        '201':
+          description: Acumulación registrada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Movement'
+        '200':
+          description: Repetición idempotente (misma `Idempotency-Key`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Movement'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Misma `Idempotency-Key` con cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: Regla de negocio no satisfecha (origen inválido, participante deshabilitado).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /points/accruals/bulk:
+    post:
+      operationId: createBulkAccrual
+      tags: [accruals]
+      summary: Carga masiva de puntos (batch)
+      description: |
+        Acredita puntos en lote **subiendo el archivo Excel tal cual**
+        (`multipart/form-data`) — el Admin de Puntos NO parsea nada: este
+        servicio interpreta, valida y procesa el archivo de forma **asíncrona**.
+        Devuelve `202 Accepted` con un `batchId` para consultar el avance sin
+        bloquear al Admin. Soporta cargas grandes (hasta ~10.000 filas / 10 MB).
+
+        Columnas esperadas: `documentType`, `documentNumber`, `points`,
+        `origin` (único valor admitido hoy: `CARGA_MANUAL`), `referenceType`,
+        `referenceId`, `effectiveDate` — la plantilla oficial se publica en el
+        portal. Filas inválidas no frenan el lote: se reportan una a una en el
+        estado del batch.
+
+        **Carga de acciones que acreditan:** usa este mismo lote con
+        `referenceType=ACTION` (REQUIERE VALIDACIÓN de negocio: confirmar la
+        semántica exacta de las "acciones" del monolito).
+
+        **Aceleradores:** si una fila cae dentro de la vigencia y el alcance de
+        un acelerador ACTIVE, el servicio aplica el factor automáticamente y el
+        movimiento registra `acceleratorId`.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza el patrón de carga por Excel legacy (<code>sp_carga_puntos_excel</code>,
+        <code>sp_carga_ventas_excel_v2</code>), que procesaba fila por fila de forma
+        síncrona contra el SP.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-puntos.internal/api/v1/points/accruals/bulk" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 7f9c2e10-4b3a-4f6d-9e21-abc123def456" \
+              -F "file=@carga_puntos_agosto.xlsx"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BulkFileUpload'
+      responses:
+        '202':
+          description: Lote aceptado; el procesamiento es asíncrono.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchAccepted'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Misma `Idempotency-Key` con cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          description: El archivo excede el máximo permitido (~10.000 filas / 10 MB).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /points/accruals/bulk/{batchId}:
+    get:
+      operationId: getBulkAccrualStatus
+      tags: [accruals]
+      summary: Estado de una carga masiva
+      description: >
+        Devuelve el avance del procesamiento asíncrono de un lote de acumulación:
+        filas procesadas, exitosas, fallidas y el detalle de errores por fila.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-puntos.internal/api/v1/points/accruals/bulk/bat_01j5y8" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: batchId
+          in: path
+          required: true
+          schema:
+            type: string
+            example: "bat_01j5y8"
+      responses:
+        '200':
+          description: Estado y resultados del lote
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchStatus'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /points/redemption-batches:
+    post:
+      operationId: createRedemptionBatch
+      tags: [redemptions]
+      summary: Débito masivo de puntos (batch)
+      description: |
+        Descuenta puntos en lote **subiendo el archivo Excel tal cual**
+        (`multipart/form-data`) — el espejo del bulk de acumulación: cada fila
+        genera un débito `CANJE_MANUAL`. Procesamiento **asíncrono**: devuelve
+        `202 Accepted` con un `batchId` para consultar el avance.
+
+        Columnas esperadas: `documentType`, `documentNumber`, `points`,
+        `referenceType`, `referenceId`, `reason` — la plantilla oficial se
+        publica en el portal. Filas inválidas no frenan el lote: se reportan
+        una a una en el estado del batch, **incluida la fila cuyo participante
+        no tiene saldo suficiente** (`insufficient-balance` por fila — el saldo
+        nunca queda negativo).
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza el modo descuento de <code>CargaPuntoController</code>
+        (<code>sp_carga_puntos_excel</code> con signo negativo). El bulk de
+        acumulación existente solo acredita (mínimo 1 punto); este es el canal
+        correcto para descuentos masivos.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-puntos.internal/api/v1/points/redemption-batches" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 9b2e4a33-6d5c-4f8e-9a41-cde345fab678" \
+              -F "file=@descuento_puntos_agosto.xlsx" \
+              -F "notes=Descuento por devolución de mercadería - agosto"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BulkFileUpload'
+      responses:
+        '202':
+          description: Lote aceptado; el procesamiento es asíncrono.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchAccepted'
+              examples:
+                loteAceptado:
+                  summary: Débito masivo en proceso
+                  value:
+                    batchId: "bat_01j7f3"
+                    fileName: "descuento_puntos_agosto.xlsx"
+                    statusUrl: "/api/v1/points/redemption-batches/bat_01j7f3"
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Misma `Idempotency-Key` con cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          description: El archivo excede el máximo permitido (~10.000 filas / 10 MB).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /points/redemption-batches/{batchId}:
+    get:
+      operationId: getRedemptionBatchStatus
+      tags: [redemptions]
+      summary: Estado de un débito masivo
+      description: >
+        Avance del procesamiento asíncrono del lote de débito: filas procesadas,
+        exitosas, fallidas y el detalle por fila (incluye los participantes
+        cuyo saldo no alcanzó, con `insufficient-balance`).
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-puntos.internal/api/v1/points/redemption-batches/bat_01j7f3" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: batchId
+          in: path
+          required: true
+          schema:
+            type: string
+            example: "bat_01j7f3"
+      responses:
+        '200':
+          description: Estado y resultados del lote
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchStatus'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /points/redemptions/{redemptionId}/items:
+    get:
+      operationId: getRedemptionItems
+      tags: [redemptions]
+      summary: Líneas del pedido de un canje
+      description: >
+        Detalle de productos del canje (producto, cantidad, puntos unitarios y
+        totales) — el "detalle de pedido" del backoffice, validando pertenencia
+        al tenant del UIRequest.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-puntos.internal/api/v1/points/redemptions/rdm_01j5x2/items" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: redemptionId
+          in: path
+          required: true
+          schema: { type: string, example: "rdm_01j5x2" }
+      responses:
+        '200':
+          description: Líneas del canje
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RedemptionItem'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /points/job-runs:
+    post:
+      operationId: createJobRun
+      tags: [jobs]
+      summary: Ejecutar manualmente un proceso programado
+      description: |
+        Dispara una corrida de un proceso del programa: cierre de periodo,
+        vencimiento de puntos o envío de estados de cuenta. Responde `202` con
+        un `runId` para seguir el avance — la corrida es asíncrona.
+
+        En operación normal estos procesos los dispara el **scheduler** de la
+        plataforma (canal `JOB`); esta operación es la ejecución **manual** del
+        backoffice (re-proceso, corrida fuera de calendario) y ambas quedan en
+        el mismo historial auditable.
+
+        Reglas:
+        - Solo puede existir **una corrida RUNNING por tipo de proceso** en el
+          programa: intentarlo de nuevo responde `409` (`job-already-running`).
+        - `POINTS_EXPIRATION` aplica la política vigente de
+          `GET /points/expiration-policy` y genera movimientos `VENCIMIENTO`.
+          Con política `NONE` responde `422` (`expiration-policy-none`) — no
+          existe qué vencer.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>CronController</code> (cierrePeriodo, vencimiento,
+        estado-cuenta) y <code>sp_participante_estado_cuenta_cron</code>. El
+        monolito no guarda historial de corridas; aquí toda ejecución —
+        manual o programada — queda registrada.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-puntos.internal/api/v1/points/job-runs" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 4c3f5b44-7e6d-4a9f-8b52-def456abc789" \
+              -H "Content-Type: application/json" \
+              -d '{"jobType":"POINTS_EXPIRATION","cutoffDate":"2026-08-31"}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JobRunRequest'
+            examples:
+              vencimientoManual:
+                summary: Corrida manual del vencimiento al cierre de mes
+                value:
+                  jobType: POINTS_EXPIRATION
+                  cutoffDate: "2026-08-31"
+              estadosDeCuenta:
+                summary: Envío de estados de cuenta a los participantes
+                value:
+                  jobType: ACCOUNT_STATEMENTS
+      responses:
+        '202':
+          description: Corrida encolada; sigue el avance con el `runId`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobRun'
+        '200':
+          description: Repetición idempotente (misma `Idempotency-Key`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobRun'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: >
+            Ya hay una corrida RUNNING de ese tipo en el programa
+            (`job-already-running`), o misma `Idempotency-Key` con cuerpo
+            diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: >
+            `POINTS_EXPIRATION` con la política de vencimiento en `NONE`
+            (`expiration-policy-none`) — configura una regla primero.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+    get:
+      operationId: listJobRuns
+      tags: [jobs]
+      summary: Historial de corridas de procesos
+      description: >
+        Historial paginado de corridas del programa — manuales y del scheduler —
+        filtrable por tipo, estado y rango de fechas. Es la vista de auditoría
+        que el monolito no tiene.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-puntos.internal/api/v1/points/job-runs?jobType=POINTS_EXPIRATION&status=COMPLETED&page=0&size=20" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: jobType
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/JobType'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/JobRunStatus'
+        - name: from
+          in: query
+          required: false
+          schema: { type: string, format: date, example: "2026-08-01" }
+        - name: to
+          in: query
+          required: false
+          schema: { type: string, format: date, example: "2026-08-18" }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de corridas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobRunPage'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /points/job-runs/{runId}:
+    get:
+      operationId: getJobRun
+      tags: [jobs]
+      summary: Estado de una corrida
+      description: >
+        Detalle y avance de una corrida: estado, quién la disparó (scheduler o
+        usuario), parámetros y métricas del resultado.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-puntos.internal/api/v1/points/job-runs/run_01j9a4" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+            example: "run_01j9a4"
+      responses:
+        '200':
+          description: Detalle de la corrida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobRun'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /points/expiration-policy:
+    get:
+      operationId: getExpirationPolicy
+      tags: [expiration]
+      summary: Política de vencimiento del programa
+      description: >
+        Devuelve la regla de vencimiento vigente y el calendario de
+        recordatorios de caducidad. `Balance.expired` y el movimiento
+        `VENCIMIENTO` son el RESULTADO de aplicar esta política (corrida
+        `POINTS_EXPIRATION`).
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-puntos.internal/api/v1/points/expiration-policy" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Política vigente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExpirationPolicy'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    put:
+      operationId: updateExpirationPolicy
+      tags: [expiration]
+      summary: Configurar la regla de vencimiento y sus recordatorios
+      description: |
+        Define cómo vencen los puntos del programa y cuándo se avisa:
+        - `FIXED_DATE`: todos los puntos vencen en una fecha fija anual
+          (ej. cada 31 de diciembre);
+        - `ROLLING_MONTHS`: cada acumulación vence N meses después de su
+          `effectiveDate`;
+        - `NONE`: los puntos no vencen (desactiva la corrida `POINTS_EXPIRATION`).
+
+        `reminders` son los días de anticipación con que se dispara el correo
+        de caducidad (la plantilla de puntos por vencer del tier, en el Core de
+        Catálogo) vía el evento `points.expiring.v1`. La política aplica hacia
+        adelante: cambiar la regla NO recalcula vencimientos ya ejecutados.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>FechaVencimientoController</code> y
+        <code>EnvioMailCaducidadController</code>, que guardaban la fecha y el
+        envío como configuraciones sueltas sin validación.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PUT "http://core-puntos.internal/api/v1/points/expiration-policy" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"mode":"FIXED_DATE","fixedMonth":12,"fixedDay":31,"reminders":[30,7]}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExpirationPolicyUpdate'
+            examples:
+              fechaFijaAnual:
+                summary: Todo vence el 31 de diciembre, con avisos a 30 y 7 días
+                value:
+                  mode: FIXED_DATE
+                  fixedMonth: 12
+                  fixedDay: 31
+                  reminders: [30, 7]
+              vigenciaMovil:
+                summary: Cada carga vence a los 18 meses
+                value:
+                  mode: ROLLING_MONTHS
+                  monthsToExpire: 18
+                  reminders: [30]
+      responses:
+        '200':
+          description: Política actualizada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExpirationPolicy'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422':
+          description: >
+            Combinación inválida — ej. `FIXED_DATE` sin `fixedMonth`/`fixedDay`,
+            fecha imposible como día 31 de un mes de 30 (`invalid-fixed-date`;
+            el 29 de febrero se acepta y en años no bisiestos vence el 28),
+            `ROLLING_MONTHS` sin `monthsToExpire`, o un recordatorio repetido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /points/accelerators:
+    get:
+      operationId: listAccelerators
+      tags: [accelerators]
+      summary: Listar aceleradores del programa
+      description: >
+        Aceleradores del programa con su vigencia, factor y alcance,
+        filtrables por estado.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-puntos.internal/api/v1/points/accelerators?status=ACTIVE&page=0&size=20" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/AcceleratorStatus'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de aceleradores
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcceleratorPage'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      operationId: createAccelerator
+      tags: [accelerators]
+      summary: Crear un acelerador (campaña multiplicadora)
+      description: |
+        Crea una campaña que multiplica las acumulaciones dentro de su vigencia
+        y alcance. **Sin alcance = aplica a todo el programa.** Si una
+        acumulación cae dentro de más de un acelerador activo, se aplica el de
+        **mayor factor** (no se acumulan factores).
+
+        Los banners e imágenes que anuncian el acelerador en la web se
+        gestionan como contenido del tier (Core de Catálogo); aquí vive solo
+        la regla de negocio.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>AceleradorWebController</code> y
+        <code>sp_acelerador_listar/_actualizar</code>.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-puntos.internal/api/v1/points/accelerators" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 6d4a7c55-8f9e-4b1a-9c63-fab567cde890" \
+              -H "Content-Type: application/json" \
+              -d '{"name":"Doble puntos por Fiestas Patrias","factor":2,"validFrom":"2026-07-20","validTo":"2026-07-31","scope":{"referenceTypes":["INVOICE"]}}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcceleratorCreate'
+            examples:
+              doblePuntos:
+                summary: 2x en ventas facturadas durante Fiestas Patrias
+                value:
+                  name: "Doble puntos por Fiestas Patrias"
+                  factor: 2
+                  validFrom: "2026-07-20"
+                  validTo: "2026-07-31"
+                  scope:
+                    referenceTypes: [INVOICE]
+              porTier:
+                summary: 1.5x solo para el tier premium
+                value:
+                  name: "Aniversario tier premium"
+                  factor: 1.5
+                  validFrom: "2026-09-01"
+                  validTo: "2026-09-30"
+                  scope:
+                    catalogIds: ["cat_el-tornillo_premium"]
+      responses:
+        '201':
+          description: Acelerador creado.
+          headers:
+            Location:
+              description: URL del acelerador creado.
+              schema:
+                type: string
+                example: /api/v1/points/accelerators/acc_2x_fiestas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accelerator'
+        '200':
+          description: Repetición idempotente (misma `Idempotency-Key`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accelerator'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Misma `Idempotency-Key` con cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: >
+            Regla inválida — `factor` menor o igual a 1, vigencia invertida
+            (`validTo` anterior a `validFrom`) o alcance con ids inexistentes.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /points/accelerators/{acceleratorId}:
+    put:
+      operationId: updateAccelerator
+      tags: [accelerators]
+      summary: Editar un acelerador
+      description: >
+        Reemplaza la definición del acelerador. Editar la vigencia o el factor
+        NO recalcula acumulaciones ya registradas (el ledger es inmutable):
+        aplica solo hacia adelante.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PUT "http://core-puntos.internal/api/v1/points/accelerators/acc_2x_fiestas" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"name":"Doble puntos por Fiestas Patrias","factor":2,"validFrom":"2026-07-20","validTo":"2026-08-05","scope":{"referenceTypes":["INVOICE"]}}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/AcceleratorId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcceleratorCreate'
+      responses:
+        '200':
+          description: Acelerador actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accelerator'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: Regla inválida (mismas validaciones que la creación).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /points/accelerators/{acceleratorId}/status:
+    patch:
+      operationId: changeAcceleratorStatus
+      tags: [accelerators]
+      summary: Activar o desactivar un acelerador
+      description: >
+        Cambia el estado del acelerador. Desactivarlo detiene la aplicación del
+        factor de inmediato, sin tocar acumulaciones ya registradas. Un
+        acelerador nunca se borra: se desactiva (auditoría). Repetir el estado
+        que ya tiene es idempotente: responde `200` sin efecto.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PATCH "http://core-puntos.internal/api/v1/points/accelerators/acc_2x_fiestas/status" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"status":"INACTIVE","reason":"Campaña cerrada antes de tiempo por stock agotado"}'
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/AcceleratorId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  $ref: '#/components/schemas/AcceleratorStatus'
+                reason:
+                  type: string
+                  description: Motivo del cambio (auditoría).
+                  example: "Campaña cerrada antes de tiempo por stock agotado"
+      responses:
+        '200':
+          description: Estado actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accelerator'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /points/reports/movements:
+    get:
+      operationId: reportMovements
+      tags: [reports]
+      summary: Movimientos de todo el programa (reporte)
+      description: |
+        Vista transversal de movimientos de puntos de TODO el programa —
+        a diferencia de `GET /points/movements`, no exige `participantId`.
+        Con `format=xlsx` devuelve el archivo Excel de exportación.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>ReportePuntosController</code>,
+        <code>ReportePuntosAcreditadosController</code> y
+        <code>ReportePuntosDescontadosController</code> (filtrando por tipo).
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-puntos.internal/api/v1/points/reports/movements?type=CARGA_MANUAL&from=2026-08-01&to=2026-08-17&page=0&size=50" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: type
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MovementType'
+        - name: channel
+          in: query
+          required: false
+          description: Canal que originó el movimiento.
+          schema:
+            $ref: '#/components/schemas/Channel'
+        - name: from
+          in: query
+          required: false
+          schema: { type: string, format: date, example: "2026-08-01" }
+        - name: to
+          in: query
+          required: false
+          schema: { type: string, format: date, example: "2026-08-17" }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Format'
+      responses:
+        '200':
+          description: Página de movimientos del programa (json) o archivo de exportación (xlsx)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MovementPage'
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /points/reports/account-statements:
+    get:
+      operationId: reportAccountStatements
+      tags: [reports]
+      summary: Estado de cuenta consolidado por participante (reporte)
+      description: |
+        Saldo consolidado de cada participante del programa a una fecha de
+        corte — la vista "estado de cuenta" del backoffice. Con `format=xlsx`
+        devuelve el archivo Excel.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>ReporteEstadoCuentaController</code> y
+        <code>sp_participante_estado_cuenta*</code>.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-puntos.internal/api/v1/points/reports/account-statements?cutoffDate=2026-08-17&page=0&size=50" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: cutoffDate
+          in: query
+          required: false
+          description: Fecha de corte del saldo (default hoy).
+          schema: { type: string, format: date, example: "2026-08-17" }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Format'
+      responses:
+        '200':
+          description: Página de estados de cuenta (json) o archivo de exportación (xlsx)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountStatementPage'
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /points/reports/redeemed-products:
+    get:
+      operationId: reportRedeemedProducts
+      tags: [reports]
+      summary: Productos canjeados (reporte agregado)
+      description: |
+        Agregado de productos canjeados en el período: cuántos canjes y cuántos
+        puntos por producto. Con `format=xlsx` devuelve el archivo Excel.
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>ReporteProductosCanjeadosController</code>.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-puntos.internal/api/v1/points/reports/redeemed-products?from=2026-08-01&to=2026-08-17&page=0&size=50" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/UIRequestHeader'
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: from
+          in: query
+          required: false
+          schema: { type: string, format: date, example: "2026-08-01" }
+        - name: to
+          in: query
+          required: false
+          schema: { type: string, format: date, example: "2026-08-17" }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Format'
+      responses:
+        '200':
+          description: Página del agregado (json) o archivo de exportación (xlsx)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RedeemedProductPage'
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+
+components:
+  securitySchemes:
+    internalAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >
+        JWT interno de servicio-a-servicio emitido/propagado por el Gateway
+        (además del mTLS a nivel de transporte). Incluye el UIRequest resuelto
+        como claims firmados.
+
+  parameters:
+    UIRequestHeader:
+      name: X-UIRequest
+      in: header
+      required: true
+      description: >
+        Contexto de tenant resuelto y FIRMADO por el Gateway
+        (tenant → programa → catálogo). Nunca proviene directo del frontend;
+        el servicio rechaza requests cuya firma no valide.
+      schema:
+        type: string
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: true
+      description: Identificador de correlación propagado end-to-end (OpenTelemetry).
+      schema:
+        type: string
+        example: "c0rr-1234"
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >
+        Clave de idempotencia generada por el llamador. Reintentos con la misma
+        clave y el mismo cuerpo devuelven el resultado original sin repetir el
+        efecto (crítico para evitar doble débito/acreditación).
+      schema:
+        type: string
+        format: uuid
+    Page:
+      name: page
+      in: query
+      required: false
+      description: Número de página, base 0.
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Size:
+      name: size
+      in: query
+      required: false
+      description: Tamaño de página.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Format:
+      name: format
+      in: query
+      required: false
+      description: Formato de salida — json (default) o xlsx para exportación a Excel.
+      schema:
+        type: string
+        enum: [json, xlsx]
+        default: json
+    AcceleratorId:
+      name: acceleratorId
+      in: path
+      required: true
+      schema:
+        type: string
+        example: "acc_2x_fiestas"
+
+  responses:
+    BadRequest:
+      description: Request malformado (validación sintáctica).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: Token ausente o inválido.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: >
+        El recurso no pertenece al tenant del UIRequest, o el scope no autoriza
+        la operación (aislamiento entre tenants).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: Recurso no encontrado (dentro del tenant del UIRequest).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InternalError:
+      description: Error interno no manejado.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  schemas:
+    Problem:
+      type: object
+      description: Formato estándar de error (Problem Details, RFC 9457 — obsoleta a RFC 7807), común a todos los Cores.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI que identifica el tipo de problema.
+          example: "https://apis.promotick.com/problems/insufficient-balance"
+        title:
+          type: string
+          example: "Saldo insuficiente"
+        status:
+          type: integer
+          example: 422
+        detail:
+          type: string
+          example: "El participante tiene 1200 puntos disponibles; el canje requiere 4500."
+        instance:
+          type: string
+          format: uri-reference
+          description: URI que identifica la ocurrencia específica del problema (ej. la ruta del request que falló).
+          example: "/api/v1/points/redemptions"
+        correlationId:
+          type: string
+          example: "c0rr-1234"
+
+    MovementType:
+      type: string
+      description: >
+        Vocabulario canónico de tipos de movimiento — hereda el enum TIPO_ORIGEN
+        del monolito (Model/.../UtilEnum.java) para compatibilidad durante la migración.
+      enum:
+        - CARGA_MANUAL
+        - CANJE_NORMAL
+        - CANJE_MANUAL
+        - ANULACION
+        - VENCIMIENTO
+        - REVERCION_CANJE
+        - REVERCION_CARGA
+
+    Channel:
+      type: string
+      description: >
+        Canal que originó la operación (auditoría) — canon
+        UIRequestClaims.channel del api-gateway más JOB (procesos internos).
+      enum:
+        - WEB
+        - WEB_SAAS
+        - ADMIN
+        - ADMIN_SAAS
+        - CONSOLA
+        - API_EXTERNA
+        - JOB
+
+    Balance:
+      type: object
+      required: [participantId, programId, available, accrued, redeemed, pending, expired]
+      properties:
+        participantId:
+          type: string
+          example: "prt_8f2c1a"
+        programId:
+          type: string
+          example: "prg_wilson-ec"
+        available:
+          type: integer
+          description: Puntos disponibles para canje (reemplaza fn_puntos_disponibles).
+          example: 12500
+        accrued:
+          type: integer
+          description: Total histórico acumulado (fn_puntos_calcular_acumulados).
+          example: 30000
+        redeemed:
+          type: integer
+          description: Total histórico canjeado (fn_puntos_calcular_canjeados).
+          example: 15000
+        pending:
+          type: integer
+          description: Puntos por confirmar (fn_puntos_calcular_posibles).
+          example: 2000
+        expired:
+          type: integer
+          description: Puntos vencidos (fn_puntos_calcular_vencidos_por_fecha).
+          example: 500
+        lastUpdatedAt:
+          type: string
+          format: date-time
+          example: "2026-08-15T14:30:00Z"
+          description: Última actualización del saldo (fn_puntos_ultima_actualizacion).
+
+    Movement:
+      type: object
+      required: [id, participantId, type, points, createdAt]
+      properties:
+        id:
+          type: string
+          example: "mov_01j5z3"
+        participantId:
+          type: string
+          example: "prt_8f2c1a"
+        type:
+          $ref: '#/components/schemas/MovementType'
+        points:
+          type: integer
+          description: Positivo = acreditación, negativo = débito.
+          example: -4500
+        balanceAfter:
+          type: integer
+          description: Saldo disponible resultante tras aplicar el movimiento.
+          example: 8000
+        reference:
+          $ref: '#/components/schemas/Reference'
+        acceleratorId:
+          type: string
+          nullable: true
+          description: >
+            Acelerador aplicado a esta acumulación (null si no aplicó ninguno) —
+            trazabilidad de por qué el movimiento acredita más que la base.
+          example: "acc_2x_fiestas"
+        channel:
+          $ref: '#/components/schemas/Channel'
+        createdBy:
+          type: string
+          description: Usuario o servicio que originó el movimiento (auditoría).
+          example: "usr_admin_042"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-08-15T14:30:00Z"
+
+    MovementPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Movement'
+        page:
+          type: integer
+          example: 0
+        size:
+          type: integer
+          example: 20
+        totalItems:
+          type: integer
+          example: 134
+        totalPages:
+          type: integer
+          example: 7
+
+    Reference:
+      type: object
+      description: >
+        Entidad de negocio asociada al movimiento (pedido, factura, campaña,
+        acción...). ACTION cubre la carga de acciones que acreditan puntos
+        (REQUIERE VALIDACIÓN de negocio: confirmar la semántica exacta de las
+        acciones del monolito antes de implementar). El registro de vuelos
+        quedó descartado por ahora (decisión 2026-08-18) — no existe un tipo
+        FLIGHT.
+      required: [type, id]
+      properties:
+        type:
+          type: string
+          enum: [ORDER, INVOICE, CAMPAIGN, TRAINING, ACTION, OTHER]
+          example: ORDER
+        id:
+          type: string
+          example: "ord_20260817_0042"
+
+    RedemptionRequest:
+      type: object
+      required: [participantId, points, origin]
+      properties:
+        participantId:
+          type: string
+          example: "prt_8f2c1a"
+        points:
+          type: integer
+          example: 4500
+          minimum: 1
+          description: >
+            Puntos a debitar (siempre positivo; el signo lo aplica el
+            servicio). Es el TOTAL NETO, ya con el descuento aplicado si el
+            bloque `discount` está presente — este servicio registra la
+            evidencia del descuento, no recalcula la lógica del cupón (esa la
+            orquesta el checkout contra el Core de Catálogo).
+        origin:
+          type: string
+          description: Origen del canje (subconjunto de MovementType válido para débito).
+          enum: [CANJE_NORMAL, CANJE_MANUAL]
+        reference:
+          $ref: '#/components/schemas/Reference'
+        discount:
+          $ref: '#/components/schemas/AppliedDiscount'
+
+    Redemption:
+      type: object
+      required: [id, participantId, points, status, createdAt]
+      properties:
+        id:
+          type: string
+          example: "rdm_01j5x2"
+        participantId:
+          type: string
+          example: "prt_8f2c1a"
+        points:
+          type: integer
+          description: >
+            Puntos efectivamente debitados (netos, ya con el descuento
+            aplicado si existe); el valor sin descuento es
+            `points + discount.pointsDiscounted`.
+          example: 4500
+        status:
+          type: string
+          enum: [CONFIRMED, REVERSED]
+        movementId:
+          type: string
+          description: Movimiento de débito generado.
+          example: "mov_01j5z3"
+        channel:
+          $ref: '#/components/schemas/Channel'
+        reference:
+          $ref: '#/components/schemas/Reference'
+        discount:
+          $ref: '#/components/schemas/AppliedDiscount'
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-08-17T10:05:00Z"
+
+    AppliedDiscount:
+      type: object
+      description: >
+        Descuento/cupón aplicado al canje (ausente si no se usó ninguno) —
+        viaja en el `RedemptionRequest` (lo calcula el checkout contra el Core
+        de Catálogo, dueño del recurso Discount y su `code`) y con él
+        listRedemptions?discountId= cubre el reporte de descuentos canjeados.
+        REQUIERE VALIDACIÓN de negocio: las reglas de VALOR del descuento
+        (porcentaje vs. puntos fijos) siguen pendientes de definir con el
+        dueño de descuentos de cupón.
+      required: [discountId, pointsDiscounted]
+      properties:
+        discountId:
+          type: string
+          description: Descuento del Core de Catálogo que se aplicó.
+          example: "dsc_bienvenida_10"
+        code:
+          type: string
+          description: Código de cupón ingresado por el participante (si el descuento usa código).
+          example: "BIENVENIDA10"
+        pointsDiscounted:
+          type: integer
+          description: Puntos descontados del total del canje por este descuento.
+          example: 450
+
+    ReversalRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          description: Motivo del reverso (auditoría).
+          example: "Pedido rechazado por Netsuite"
+
+    AccrualRequest:
+      type: object
+      required: [participantId, points, origin]
+      properties:
+        participantId:
+          type: string
+          example: "prt_8f2c1a"
+        points:
+          type: integer
+          example: 1000
+          minimum: 1
+        origin:
+          type: string
+          description: Origen de la acumulación (subconjunto de MovementType válido para crédito).
+          enum: [CARGA_MANUAL]
+        reference:
+          $ref: '#/components/schemas/Reference'
+        effectiveDate:
+          type: string
+          format: date
+          example: "2026-08-17"
+          description: Fecha contable de la acumulación (afecta el cálculo de vencimiento).
+
+    BulkFileUpload:
+      type: object
+      required: [file]
+      properties:
+        file:
+          type: string
+          format: binary
+          description: Archivo Excel (.xlsx) o CSV con las filas a cargar — máximo ~10.000 filas / 10 MB.
+        notes:
+          type: string
+          description: Nota opcional del operador (auditoría).
+          example: "Carga de puntos por ventas de agosto"
+
+    BatchAccepted:
+      type: object
+      required: [batchId, fileName, statusUrl]
+      properties:
+        batchId:
+          type: string
+          example: "bat_01j5y8"
+        fileName:
+          type: string
+          example: "carga_puntos_agosto.xlsx"
+        statusUrl:
+          type: string
+          example: "/api/v1/points/accruals/bulk/bat_01j5y8"
+
+    BatchStatus:
+      type: object
+      required: [batchId, status, totalRows, processed, succeeded, failed]
+      properties:
+        batchId:
+          type: string
+          example: "bat_01j5y8"
+        status:
+          type: string
+          enum: [PROCESSING, COMPLETED, COMPLETED_WITH_ERRORS, FAILED]
+        totalRows:
+          type: integer
+          example: 3500
+        processed:
+          type: integer
+          example: 3500
+        succeeded:
+          type: integer
+          example: 3480
+        failed:
+          type: integer
+          example: 20
+        errors:
+          type: array
+          description: Detalle de filas fallidas (índice y motivo).
+          items:
+            type: object
+            required: [rowIndex, problem]
+            properties:
+              rowIndex:
+                type: integer
+                example: 42
+              problem:
+                $ref: '#/components/schemas/Problem'
+
+    JobType:
+      type: string
+      description: >
+        Proceso programado del programa — PERIOD_CLOSURE: cierre de periodo;
+        POINTS_EXPIRATION: vencimiento de puntos según la política vigente;
+        ACCOUNT_STATEMENTS: envío del estado de cuenta a los participantes.
+      enum: [PERIOD_CLOSURE, POINTS_EXPIRATION, ACCOUNT_STATEMENTS]
+      example: POINTS_EXPIRATION
+
+    JobRunStatus:
+      type: string
+      description: Estado de la corrida — encolada, en ejecución, completada o fallida.
+      enum: [QUEUED, RUNNING, COMPLETED, FAILED]
+      example: COMPLETED
+
+    JobRunRequest:
+      type: object
+      required: [jobType]
+      properties:
+        jobType:
+          $ref: '#/components/schemas/JobType'
+        cutoffDate:
+          type: string
+          format: date
+          description: >
+            Fecha de corte del proceso (default hoy) — ej. hasta qué fecha se
+            evalúa el vencimiento o a qué corte se emite el estado de cuenta.
+          example: "2026-08-31"
+
+    JobRun:
+      type: object
+      description: Corrida de un proceso programado — manual o del scheduler.
+      required: [id, jobType, status, triggeredBy, createdAt]
+      properties:
+        id:
+          type: string
+          example: "run_01j9a4"
+        jobType:
+          $ref: '#/components/schemas/JobType'
+        status:
+          $ref: '#/components/schemas/JobRunStatus'
+        triggeredBy:
+          type: string
+          description: >
+            Quién disparó la corrida — "scheduler" para las programadas, o el
+            usuario admin de la ejecución manual.
+          example: "usr_admin_042"
+        cutoffDate:
+          type: string
+          format: date
+          nullable: true
+          example: "2026-08-31"
+        participantsAffected:
+          type: integer
+          nullable: true
+          description: Participantes alcanzados por la corrida (null mientras corre).
+          example: 1240
+        pointsAffected:
+          type: integer
+          nullable: true
+          description: >
+            Puntos totales del efecto — ej. puntos vencidos en
+            POINTS_EXPIRATION (null mientras corre o si no aplica).
+          example: 58200
+        errorDetail:
+          type: string
+          nullable: true
+          description: Motivo del fallo cuando status=FAILED.
+          example: null
+        startedAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2026-08-31T02:00:05Z"
+        finishedAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2026-08-31T02:04:41Z"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-08-31T02:00:00Z"
+
+    JobRunPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobRun'
+        page: { type: integer, example: 0 }
+        size: { type: integer, example: 20 }
+        totalItems: { type: integer, example: 46 }
+        totalPages: { type: integer, example: 3 }
+
+    ExpirationPolicy:
+      type: object
+      description: Regla de vencimiento vigente del programa y sus recordatorios de caducidad.
+      required: [mode, reminders, updatedAt]
+      properties:
+        mode:
+          type: string
+          description: >
+            FIXED_DATE: todo vence en una fecha fija anual; ROLLING_MONTHS:
+            cada acumulación vence N meses después de su effectiveDate;
+            NONE: los puntos no vencen.
+          enum: [FIXED_DATE, ROLLING_MONTHS, NONE]
+          example: FIXED_DATE
+        fixedMonth:
+          type: integer
+          minimum: 1
+          maximum: 12
+          nullable: true
+          description: Solo FIXED_DATE — mes de la fecha fija anual.
+          example: 12
+        fixedDay:
+          type: integer
+          minimum: 1
+          maximum: 31
+          nullable: true
+          description: Solo FIXED_DATE — día de la fecha fija anual.
+          example: 31
+        monthsToExpire:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: Solo ROLLING_MONTHS — meses de vigencia de cada acumulación.
+          example: null
+        reminders:
+          type: array
+          description: >
+            Días de anticipación de los correos de caducidad (evento
+            points.expiring.v1 → plantilla de puntos por vencer del tier).
+            Vacío = sin recordatorios.
+          items:
+            type: integer
+            minimum: 1
+          example: [30, 7]
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2026-08-18T12:00:00Z"
+        updatedBy:
+          type: string
+          example: "usr_admin_042"
+
+    ExpirationPolicyUpdate:
+      type: object
+      required: [mode, reminders]
+      properties:
+        mode:
+          type: string
+          enum: [FIXED_DATE, ROLLING_MONTHS, NONE]
+          example: FIXED_DATE
+        fixedMonth:
+          type: integer
+          minimum: 1
+          maximum: 12
+          description: Requerido cuando mode=FIXED_DATE.
+          example: 12
+        fixedDay:
+          type: integer
+          minimum: 1
+          maximum: 31
+          description: Requerido cuando mode=FIXED_DATE.
+          example: 31
+        monthsToExpire:
+          type: integer
+          minimum: 1
+          description: Requerido cuando mode=ROLLING_MONTHS.
+          example: 18
+        reminders:
+          type: array
+          description: Días de anticipación de los avisos (sin repetidos; vacío = sin avisos).
+          items:
+            type: integer
+            minimum: 1
+          example: [30, 7]
+
+    AcceleratorStatus:
+      type: string
+      description: Estado del acelerador — nunca se borra, se desactiva.
+      enum: [ACTIVE, INACTIVE]
+      example: ACTIVE
+
+    AcceleratorScope:
+      type: object
+      description: >
+        Alcance del acelerador — todas las condiciones presentes deben
+        cumplirse (AND). Objeto vacío u omitido = aplica a todo el programa.
+      properties:
+        catalogIds:
+          type: array
+          description: Solo acumulaciones de participantes de estos tiers.
+          items:
+            type: string
+          example: ["cat_el-tornillo_premium"]
+        companyIds:
+          type: array
+          description: Solo participantes de estas Empresas (ADR-005).
+          items:
+            type: string
+          example: ["emp_andina"]
+        referenceTypes:
+          type: array
+          description: Solo acumulaciones con estos tipos de referencia.
+          items:
+            type: string
+            enum: [ORDER, INVOICE, CAMPAIGN, TRAINING, ACTION, OTHER]
+          example: ["INVOICE"]
+
+    AcceleratorCreate:
+      type: object
+      required: [name, factor, validFrom, validTo]
+      properties:
+        name:
+          type: string
+          description: Nombre visible en el backoffice.
+          example: "Doble puntos por Fiestas Patrias"
+        factor:
+          type: number
+          exclusiveMinimum: true
+          minimum: 1
+          description: >
+            Multiplicador sobre los puntos base de la acumulación (2 = doble,
+            1.5 = 50% extra). Debe ser mayor que 1.
+          example: 2
+        validFrom:
+          type: string
+          format: date
+          example: "2026-07-20"
+        validTo:
+          type: string
+          format: date
+          description: Inclusive; debe ser igual o posterior a validFrom.
+          example: "2026-07-31"
+        scope:
+          $ref: '#/components/schemas/AcceleratorScope'
+
+    Accelerator:
+      type: object
+      required: [id, name, factor, validFrom, validTo, status, createdAt]
+      properties:
+        id:
+          type: string
+          example: "acc_2x_fiestas"
+        name:
+          type: string
+          example: "Doble puntos por Fiestas Patrias"
+        factor:
+          type: number
+          example: 2
+        validFrom:
+          type: string
+          format: date
+          example: "2026-07-20"
+        validTo:
+          type: string
+          format: date
+          example: "2026-07-31"
+        scope:
+          $ref: '#/components/schemas/AcceleratorScope'
+        status:
+          $ref: '#/components/schemas/AcceleratorStatus'
+        createdBy:
+          type: string
+          example: "usr_admin_042"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-07-10T09:00:00Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2026-07-15T16:30:00Z"
+
+    AcceleratorPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Accelerator'
+        page: { type: integer, example: 0 }
+        size: { type: integer, example: 20 }
+        totalItems: { type: integer, example: 4 }
+        totalPages: { type: integer, example: 1 }
+
+    RedemptionPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Redemption'
+        page: { type: integer, example: 0 }
+        size: { type: integer, example: 20 }
+        totalItems: { type: integer, example: 87 }
+        totalPages: { type: integer, example: 5 }
+
+    RedemptionItem:
+      type: object
+      description: Línea de producto de un canje.
+      required: [productId, productName, quantity, pointsUnit, pointsTotal]
+      properties:
+        productId: { type: string, example: "prd_taladro_20v" }
+        productName: { type: string, example: "Taladro percutor 20V" }
+        quantity: { type: integer, example: 1 }
+        pointsUnit: { type: integer, example: 4500 }
+        pointsTotal: { type: integer, example: 4500 }
+
+    AccountStatement:
+      type: object
+      description: Estado de cuenta consolidado de un participante a una fecha de corte.
+      required: [participantId, documentType, documentNumber, available, accrued, redeemed, expired, cutoffDate]
+      properties:
+        participantId: { type: string, example: "prt_8f2c1a" }
+        documentType: { type: string, example: "DNI" }
+        documentNumber: { type: string, example: "0912345678" }
+        fullName: { type: string, example: "María Andrade" }
+        available: { type: integer, example: 12500 }
+        accrued: { type: integer, example: 30000 }
+        redeemed: { type: integer, example: 15000 }
+        expired: { type: integer, example: 500 }
+        cutoffDate: { type: string, format: date, example: "2026-08-17" }
+
+    AccountStatementPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AccountStatement'
+        page: { type: integer, example: 0 }
+        size: { type: integer, example: 50 }
+        totalItems: { type: integer, example: 1240 }
+        totalPages: { type: integer, example: 25 }
+
+    RedeemedProductAggregate:
+      type: object
+      description: Agregado de canjes por producto en el período.
+      required: [productId, productName, redemptions, points]
+      properties:
+        productId: { type: string, example: "prd_taladro_20v" }
+        productName: { type: string, example: "Taladro percutor 20V" }
+        redemptions: { type: integer, example: 34 }
+        points: { type: integer, example: 153000 }
+
+    RedeemedProductPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RedeemedProductAggregate'
+        page: { type: integer, example: 0 }
+        size: { type: integer, example: 50 }
+        totalItems: { type: integer, example: 112 }
+        totalPages: { type: integer, example: 3 }

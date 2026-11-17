@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Convenciones de API</title>
+<link rel="stylesheet" href="_estilo.css">
+</head>
+<body>
+<article>
+  <div class="eyebrow">Guía · Plataforma de Puntos</div>
+  <h1>Convenciones de API</h1>
+  <p class="lead">Las reglas que todos los contratos de esta plataforma siguen —
+  validadas automáticamente con <code>redocly lint</code> en cada PR.</p>
+
+  <h2>Errores: un solo formato (RFC 9457 — Problem Details)</h2>
+  <p>Toda respuesta de error, en todas las APIs, usa <code>application/problem+json</code>
+  según <strong>RFC 9457</strong> (Problem Details for HTTP APIs, que obsoleta a la
+  antigua RFC 7807 manteniendo el mismo formato). El campo <code>type</code> es una URI
+  estable que identifica el tipo de problema — es lo que el consumidor debe evaluar
+  programáticamente (nunca parsear el texto de <code>detail</code>). Si se omite,
+  su valor por defecto es <code>about:blank</code> (semántica definida por RFC 9457).</p>
+  <pre><code>{
+  "type": "https://apis.promotick.com/problems/insufficient-balance",
+  "title": "Saldo insuficiente",
+  "status": 422,
+  "detail": "El participante tiene 1200 puntos disponibles; el canje requiere 4500.",
+  "instance": "/api/v1/points/redemptions",
+  "correlationId": "c0rr-1234"
+}</code></pre>
+  <table>
+    <tr><th>Miembro</th><th>Qué es</th></tr>
+    <tr><td><code>type</code></td><td>URI estable del tipo de problema — la clave para lógica programática</td></tr>
+    <tr><td><code>title</code></td><td>Resumen legible del tipo de problema (no cambia entre ocurrencias)</td></tr>
+    <tr><td><code>status</code></td><td>El código HTTP de la respuesta</td></tr>
+    <tr><td><code>detail</code></td><td>Explicación específica de esta ocurrencia (solo para humanos)</td></tr>
+    <tr><td><code>instance</code></td><td>URI de la ocurrencia concreta (típicamente la ruta del request que falló)</td></tr>
+    <tr><td><code>correlationId</code></td><td>Extensión propia de la plataforma — enlaza el error con la traza OpenTelemetry</td></tr>
+  </table>
+
+  <h2>Códigos HTTP: significado fijo</h2>
+  <table>
+    <tr><th>Código</th><th>Cuándo</th></tr>
+    <tr><td><code>200</code></td><td>Lectura exitosa · o repetición idempotente de una creación (misma <code>Idempotency-Key</code>)</td></tr>
+    <tr><td><code>201</code></td><td>Recurso creado (con header <code>Location</code>)</td></tr>
+    <tr><td><code>202</code></td><td>Aceptado para procesamiento asíncrono (ej. carga masiva → <code>batchId</code>)</td></tr>
+    <tr><td><code>400</code></td><td>Request malformado (sintaxis, tipos)</td></tr>
+    <tr><td><code>401</code></td><td>Token ausente o inválido</td></tr>
+    <tr><td><code>403</code></td><td>El recurso no pertenece al tenant del <code>UIRequest</code>, o el scope no autoriza</td></tr>
+    <tr><td><code>404</code></td><td>No existe (dentro del tenant del contexto)</td></tr>
+    <tr><td><code>409</code></td><td>Conflicto: duplicado, o <code>Idempotency-Key</code> reutilizada con cuerpo distinto</td></tr>
+    <tr><td><code>422</code></td><td>Regla de negocio no satisfecha (saldo insuficiente, origen inválido…)</td></tr>
+    <tr><td><code>500</code></td><td>Error interno no manejado</td></tr>
+  </table>
+
+  <h2>Paginación</h2>
+  <p>Query params <code>page</code> (base 0) y <code>size</code> (default 20, máximo 100).
+  La respuesta siempre incluye el total — no hay endpoints separados de "contar":</p>
+  <pre><code>{
+  "items": [ … ],
+  "page": 0,
+  "size": 20,
+  "totalItems": 134,
+  "totalPages": 7
+}</code></pre>
+
+  <h2>Idempotencia</h2>
+  <ul>
+    <li>Toda operación de <strong>creación con efecto económico o de alta</strong>
+      (canje, acumulación, registro, alta de programa/empresa) exige el header
+      <code>Idempotency-Key</code> (UUID generado por el llamador).</li>
+    <li>Reintentar con la misma key y el mismo cuerpo devuelve <code>200</code> con el
+      resultado original — sin repetir el efecto (nunca un doble débito).</li>
+    <li>La misma key con un cuerpo <em>distinto</em> es un error: <code>409</code>.</li>
+  </ul>
+
+  <h2>Versionado</h2>
+  <ul>
+    <li><strong>En la URL:</strong> <code>/api/v1/…</code> — solo cambia en rupturas incompatibles.</li>
+    <li><strong>En el contrato:</strong> cada <code>openapi.yaml</code> se versiona
+      <code>vX.Y.Z</code> en <code>platform-contracts</code>; todo cambio pasa por PR con lint + revisión.</li>
+    <li><strong>En los eventos Kafka:</strong> el sufijo del topic (<code>points.redeemed.v1</code>)
+      versiona el schema del evento.</li>
+  </ul>
+
+  <h2>Nombres</h2>
+  <ul>
+    <li>Rutas en inglés, recursos en plural: <code>/participants</code>, <code>/companies</code>, <code>/programs</code>.</li>
+    <li><code>operationId</code> en camelCase verbo+recurso: <code>createRedemption</code>, <code>listCompanies</code>.</li>
+    <li>Identificadores con prefijo legible: <code>prt_</code> (participante), <code>emp_</code> (empresa),
+      <code>prg_</code> (programa), <code>rdm_</code> (canje), <code>mov_</code> (movimiento), <code>bat_</code> (lote).</li>
+    <li>Sin ambigüedad de paths: un literal nunca convive con una variable en el mismo
+      segmento (por eso <code>/domains/{domain}/program</code> y no <code>/programs/by-domain/{domain}</code>).</li>
+  </ul>
+
+  <h2>Documentación por operación (checklist de PR)</h2>
+  <ul>
+    <li><code>operationId</code> + <code>summary</code> + <code>description</code> funcional (la trazabilidad al monolito va en un desplegable, nunca como texto principal).</li>
+    <li>Todas las respuestas relevantes documentadas (éxito y errores).</li>
+    <li><code>security</code> declarado y headers obligatorios referenciados.</li>
+    <li>Al menos un ejemplo de response — y un <code>x-codeSamples</code> (cURL) con la llamada completa.</li>
+  </ul>
+</article>
+</body>
+</html>

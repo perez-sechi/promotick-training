@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gateway: rutas y autorización</title>
+<link rel="stylesheet" href="_estilo.css">
+<style>
+  .si { color: #2f8132; font-weight: 700; }
+  .no { color: #d1d5db; }
+  .self { color: #186faf; font-weight: 650; font-size: 12px; }
+  .never { display:inline-block; background:#b91c1c; color:#fff; font-size:10px;
+    font-weight:700; letter-spacing:.04em; border-radius:999px; padding:2px 8px; }
+  td, th { text-align: center; }
+  td:first-child, th:first-child { text-align: left; }
+</style>
+</head>
+<body>
+<article style="max-width:1080px">
+  <div class="eyebrow">Guía · Plataforma de Puntos</div>
+  <h1>Gateway: rutas y autorización por consumidor</h1>
+  <p class="lead">Cómo llegan las aplicaciones y los clientes externos a las APIs internas
+  a través del Gateway, y qué puede llamar cada tipo de consumidor.</p>
+
+  <h2>Cómo se enrutan las apps (first-party)</h2>
+  <p>El Gateway <strong>no duplica contratos</strong>: las webs y admins de la plataforma
+  consumen <em>las mismas rutas de los contratos internos</em> (Core de Puntos, Participantes,
+  Programa, Catálogo), proxyadas 1:1 bajo el host del Gateway. Lo que el Gateway agrega en
+  cada salto es: validación del token de Keycloak, fabricación y firma del
+  <code>X-UIRequest</code> (con el <code>channel</code> de la app), y la
+  <strong>autorización por rol</strong> de esta tabla. La única superficie con contrato
+  propio del Gateway es la <strong>API externa</strong> (<code>/external/…</code>),
+  porque su forma difiere de los contratos internos (identificación por documento,
+  client vinculado a un programa).</p>
+
+  <table>
+    <tr><th>App / consumidor</th><th>Client de Keycloak</th><th>Autenticación</th><th><code>channel</code> en UIRequest</th></tr>
+    <tr><td style="text-align:left">Web de Puntos (bespoke, × N)</td><td><code>web-puntos</code></td><td>Direct Access Grant vía BFF (documento + contraseña + OTP)</td><td><code>WEB</code></td></tr>
+    <tr><td style="text-align:left">Web SaaS de Puntos</td><td><code>web-saas-puntos</code></td><td>Direct Access Grant vía BFF</td><td><code>WEB_SAAS</code></td></tr>
+    <tr><td style="text-align:left">Admin de Puntos / Catálogo (bespoke)</td><td><code>admin-puntos</code> / <code>admin-catalogo</code></td><td>Authorization Code + Microsoft Entra ID</td><td><code>ADMIN</code></td></tr>
+    <tr><td style="text-align:left">Admin SaaS (multiempresa)</td><td><code>admin-saas</code></td><td>Authorization Code — admins externos del cliente: cuenta local por invitación + TOTP obligatorio (ADR-020); ejecutivos Promotick: Microsoft Entra ID</td><td><code>ADMIN_SAAS</code></td></tr>
+    <tr><td style="text-align:left">Consola de Programas</td><td><code>consola-programas</code></td><td>Authorization Code + Microsoft Entra ID</td><td><code>CONSOLA</code></td></tr>
+    <tr><td style="text-align:left">Cliente externo</td><td>client dedicado por integración</td><td><code>client_credentials</code> + scopes</td><td><code>API_EXTERNA</code></td></tr>
+  </table>
+
+  <h2>Matriz de autorización</h2>
+  <p><span class="si">✔</span> = permitido · <span class="self">self</span> = solo sobre sus propios datos
+  (el Gateway fuerza el <code>participantId</code>/<code>programId</code> del token, ignora el que venga en la request) ·
+  vacío = el Gateway responde <code>403</code>.</p>
+
+  <table>
+    <tr>
+      <th>Grupo de operaciones</th>
+      <th>Participante</th>
+      <th>Admin bespoke</th>
+      <th>Admin SaaS</th>
+      <th>Consola</th>
+      <th>Cliente externo</th>
+    </tr>
+    <tr><td>Saldo y movimientos (Puntos)</td><td class="self">self</td><td class="si">✔</td><td class="si">✔</td><td class="no">—</td><td class="si">✔ <code>points:read</code></td></tr>
+    <tr><td>Registrar canje</td><td class="self">self</td><td class="si">✔ (manual)</td><td class="si">✔ (manual)</td><td class="no">—</td><td class="si">✔ <code>points:write</code></td></tr>
+    <tr><td>Revertir canje / reverso de carga (<code>…/movements/{id}/reversal</code>)</td><td class="no">—</td><td class="si">✔</td><td class="si">✔</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Acumulación (individual y batch)</td><td class="no">—</td><td class="si">✔</td><td class="si">✔</td><td class="no">—</td><td class="si">✔ <code>points:write</code></td></tr>
+    <tr><td>Débito masivo (<code>/points/redemption-batches</code>)</td><td class="no">—</td><td class="si">✔</td><td class="si">✔</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Procesos programados — ejecución manual e historial (<code>/points/job-runs</code>)</td><td class="no">—</td><td class="si">✔</td><td class="si">✔</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Política de vencimiento y recordatorios (<code>/points/expiration-policy</code>)</td><td class="no">—</td><td class="si">✔</td><td class="si">✔</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Aceleradores — campañas multiplicadoras (<code>/points/accelerators</code>)</td><td class="no">—</td><td class="si">✔</td><td class="si">✔</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Reportería de puntos y canjes</td><td class="no">—</td><td class="si">✔</td><td class="si">✔</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Mi perfil (<code>/participants/me</code>)</td><td class="self">self</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Actualizar mis datos (primer ingreso y Mi perfil)</td><td class="self">self</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Registro de participantes</td><td class="si">✔ (auto-registro vía BFF)</td><td class="si">✔</td><td class="si">✔</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Gestión de participantes (listar, estado, aprobación, batches, Empresas)</td><td class="no">—</td><td class="si">✔</td><td class="si">✔</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Esquema de perfil (lectura para renderizar formulario)</td><td class="si">✔ (solo lectura vía BFF)</td><td class="si">✔</td><td class="si">✔</td><td class="si">✔</td><td class="no">—</td></tr>
+    <tr><td>Esquema de perfil (configurar campos y opciones, plantilla de carga)</td><td class="no">—</td><td class="si">✔</td><td class="si">✔</td><td class="si">✔</td><td class="no">—</td></tr>
+    <tr><td>Adjuntos del perfil (subir/descargar archivos de campos FILE — <code>/profile-files…</code>)</td><td class="self">self</td><td class="si">✔</td><td class="si">✔</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Ubigeos — maestro de plataforma, solo lectura (<code>GET /geo/ubigeos</code>)</td><td class="si">✔ (dropdowns de dirección)</td><td class="si">✔</td><td class="si">✔</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Carga masiva de direcciones (<code>/address-batches</code>)</td><td class="no">—</td><td class="si">✔</td><td class="si">✔</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Referidos — recomendar y ver los suyos (<code>POST /referrals</code>, <code>GET /referrals</code>)</td><td class="self">self (referrerId del token)</td><td class="si">✔</td><td class="si">✔</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Referidos — cambio de estado (individual y <code>/referral-status-batches</code>)</td><td class="no">—</td><td class="si">✔</td><td class="si">✔</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Segmentos — definición y miembros (<code>/segments…</code>, ADR-019)</td><td class="no">—</td><td class="si">✔</td><td class="si">✔</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Aceptaciones de TyC — registrar (<code>POST /term-acceptances</code>)</td><td class="self">self (solo el participante acepta)</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Aceptaciones de TyC — reporte auditable (<code>GET /term-acceptances</code>)</td><td class="self">self (las suyas)</td><td class="si">✔</td><td class="si">✔</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Catálogo y productos (lectura)</td><td class="si">✔</td><td class="si">✔</td><td class="si">✔</td><td class="si">✔</td><td class="si">✔ <code>catalog:read</code></td></tr>
+    <tr><td>Catálogo (escritura: productos, categorías, assets, merchandising, descuentos, batches)</td><td class="no">—</td><td class="si">✔</td><td class="si">✔</td><td class="si">✔ (catálogo inicial)</td><td class="no">—</td></tr>
+    <tr><td>Marcas — lectura (<code>GET /brands</code>)</td><td class="si">✔ (filtro por marca)</td><td class="si">✔</td><td class="si">✔</td><td class="si">✔</td><td class="no">—</td></tr>
+    <tr><td>Marcas — escritura (crear, editar, cambiar estado)</td><td class="no">—</td><td class="si">✔</td><td class="si">✔</td><td class="si">✔</td><td class="no">—</td></tr>
+    <tr><td>Reportes de navegación del catálogo (<code>…/reports/product-visits</code> y <code>…/reports/category-visits</code>)</td><td class="no">—</td><td class="si">✔</td><td class="si">✔</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Contenido del programa (banners, FAQs, TyC)</td><td class="si">✔ (solo lectura)</td><td class="si">✔</td><td class="si">✔</td><td class="si">✔</td><td class="no">—</td></tr>
+    <tr><td>Branding y módulos del programa</td><td class="no">— (la web lo consume vía BFF)</td><td class="no">—</td><td class="si">✔</td><td class="si">✔</td><td class="no">—</td></tr>
+    <tr><td>Analítica de visitas del programa (<code>…/reports/visits</code> y <code>…/reports/visit-summary</code>; la ingesta va por Kafka — <code>web.visit.v1</code>)</td><td class="no">—</td><td class="si">✔</td><td class="si">✔</td><td class="no">—</td><td class="no">—</td></tr>
+    <tr><td>Alta de programas (<code>POST /programs</code>) y cambio de estado</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="si">✔</td><td class="no">—</td></tr>
+    <tr><td>Usuarios del tenant (invitar, roles, deshabilitar — <code>/companies/{companyId}/user-invitations…</code> y <code>…/users…</code>)</td><td class="no">—</td><td class="no">—</td><td class="si">✔ (solo rol OWNER)</td><td class="si">✔ (primer Propietario en el alta)</td><td class="no">—</td></tr>
+  </table>
+
+  <h2>Roles del Admin SaaS (ADR-020)</h2>
+  <p>Dentro del canal <code>ADMIN_SAAS</code> el token del admin externo lleva su
+  <strong>rol en el tenant</strong>, y el Gateway evalúa la autorización como
+  <strong>canal × rol</strong>. Igual que con el <span class="self">self</span> del
+  participante, el Gateway fuerza el <code>tenantId</code> del token — un admin externo
+  jamás alcanza datos de otra Empresa.</p>
+  <table>
+    <tr><th style="text-align:left">Rol</th><th style="text-align:left">Qué puede hacer</th></tr>
+    <tr><td style="text-align:left"><code>OWNER</code> (Propietario)</td><td style="text-align:left">Todo lo operativo + gestión de usuarios del tenant (y facturación, a futuro). Siempre existe al menos un OWNER activo: degradar o deshabilitar al último responde <code>409</code>.</td></tr>
+    <tr><td style="text-align:left"><code>OPERATOR</code> (Operador)</td><td style="text-align:left">Participantes, cargas masivas, catálogo, contenido y reportes — todo lo de la matriz para Admin SaaS, excepto usuarios del tenant.</td></tr>
+    <tr><td style="text-align:left"><code>ANALYST</code> (Analista)</td><td style="text-align:left">Solo lectura y reportería: el Gateway bloquea con <code>403</code> cualquier escritura de este rol.</td></tr>
+  </table>
+  <p>Los <strong>ejecutivos internos de Promotick</strong> no usan estos roles: entran con
+  Microsoft Entra ID (ADR-012) por la Consola o los admins que Promotick opera. La identidad
+  del admin externo vive en una <strong>organización de Keycloak por Empresa</strong>
+  (invitación por correo → contraseña propia → TOTP obligatorio); si un cliente enterprise
+  quiere que su gente entre con su propio IdP corporativo, este se federa a su organización
+  sin tocar las apps.</p>
+
+  <h2>Operaciones que el Gateway NUNCA expone</h2>
+  <p>Existen en los contratos internos pero son <strong>servicio-a-servicio</strong>:
+  ningún token de usuario ni de cliente externo puede alcanzarlas — el Gateway ni
+  siquiera las enruta.</p>
+  <table>
+    <tr><th style="text-align:left">Operación</th><th style="text-align:left">Único llamador autorizado</th><th></th></tr>
+    <tr><td style="text-align:left"><code>GET /domains/{domain}/program</code> (Core de Programa)</td><td style="text-align:left">El propio Gateway, al fabricar el <code>UIRequest</code></td><td><span class="never">NUNCA EXPUESTA</span></td></tr>
+    <tr><td style="text-align:left"><code>POST …/stock/decrement</code> y <code>…/stock/restore</code> (Core de Catálogo)</td><td style="text-align:left">Core de Puntos, durante el canje/reverso (mTLS)</td><td><span class="never">NUNCA EXPUESTA</span></td></tr>
+    <tr><td style="text-align:left"><code>PUT …/products/{id}/stock</code> absoluto</td><td style="text-align:left">Solo apps admin (nunca participantes ni externos)</td><td><span class="never">SOLO ADMIN</span></td></tr>
+  </table>
+
+  <div class="callout">
+    <strong>Dónde vive esta matriz en runtime:</strong> es configuración del Gateway
+    (política de autorización por ruta × rol del token), versionada junto a su
+    infraestructura — no lógica de los Cores. Los Cores igualmente re-validan lo que
+    les compete (firma del <code>X-UIRequest</code>, pertenencia al tenant): ninguna
+    capa asume que la anterior funcionó.
+  </div>
+</article>
+</body>
+</html>

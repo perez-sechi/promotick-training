@@ -1,0 +1,10 @@
+.DS_Store
+
+# Generados por build-portal.sh — nunca editar ni versionar
+portal/specs/
+portal/core-puntos.html
+portal/participantes-membresias.html
+portal/core-programa.html
+portal/core-catalogo.html
+portal/api-gateway.html
+portal/guias/gateway-rutas.html

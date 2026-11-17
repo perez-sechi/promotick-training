@@ -1,0 +1,1286 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Arquitectura de Bim Beneficios</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<style>
+/* Layout: documento de referencia técnico. Índice fijo a la izquierda en pantallas anchas,
+   columna de lectura de ~70ch y figuras al ancho completo del contenido. */
+:root {
+  --bg: #F3F5F8;
+  --surface: #FFFFFF;
+  --surface-2: #F7F9FB;
+  --tint: #EDF4F5;
+  --ink: #142030;
+  --muted: #566274;
+  --faint: #7A8596;
+  --line: #DCE2EA;
+  --line-strong: #B8C2CE;
+  --accent: #0B6E79;
+  --accent-ink: #09555D;
+  --accent-soft: #DCEEF0;
+  --ok: #2B7549; --ok-bg: #E1F1E7;
+  --warn: #8F5200; --warn-bg: #FBEDD6;
+  --open: #5646AC; --open-bg: #EBE7FA;
+  --code-bg: #EBEFF4;
+  --font-display: "IBM Plex Sans Condensed", "Arial Narrow", "Segoe UI", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0E131A; --surface: #151C25; --surface-2: #1A222D; --tint: #11252A;
+    --ink: #E3E8EE; --muted: #A1ACBA; --faint: #7F8B9A; --line: #273140; --line-strong: #3C4858;
+    --accent: #4CBFCA; --accent-ink: #84D6DE; --accent-soft: #113A41;
+    --ok: #74CF99; --ok-bg: #15301F; --warn: #F1B864; --warn-bg: #392912; --open: #B9ADF6; --open-bg: #282149;
+    --code-bg: #1D2631;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0E131A; --surface: #151C25; --surface-2: #1A222D; --tint: #11252A;
+  --ink: #E3E8EE; --muted: #A1ACBA; --faint: #7F8B9A; --line: #273140; --line-strong: #3C4858;
+  --accent: #4CBFCA; --accent-ink: #84D6DE; --accent-soft: #113A41;
+  --ok: #74CF99; --ok-bg: #15301F; --warn: #F1B864; --warn-bg: #392912; --open: #B9ADF6; --open-bg: #282149;
+  --code-bg: #1D2631;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent-ink); text-underline-offset: 2px; }
+a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+code {
+  font-family: var(--font-mono);
+  font-size: .86em;
+  background: var(--code-bg);
+  padding: .08em .34em;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; line-height: 1.15; }
+h2 { font-size: 1.85rem; font-weight: 600; letter-spacing: -.005em; }
+h3 { font-size: 1.2rem; font-weight: 600; margin-top: 2.2rem; }
+p, ul, ol { margin: 0; }
+.prose { display: grid; gap: .9rem; max-width: 70ch; }
+.prose ul { padding-left: 1.2rem; display: grid; gap: .35rem; }
+.muted { color: var(--muted); }
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: .78rem;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+/* Estructura */
+.page {
+  max-width: 1260px;
+  margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 40px 72px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 32px;
+}
+main { min-width: 0; max-width: 1000px; display: grid; gap: 0; }
+.toc { font-size: .9rem; }
+.toc ol { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.toc a {
+  display: block;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+  text-decoration: none;
+  background: var(--surface);
+}
+.toc a:hover { color: var(--ink); border-color: var(--line-strong); }
+.toc a[aria-current="true"] { color: var(--accent-ink); border-color: var(--accent); }
+.toc .eyebrow { margin-bottom: 10px; }
+@media (min-width: 1200px) {
+  .page { grid-template-columns: 190px minmax(0, 1fr); gap: 56px; }
+  .toc { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 32px); align-self: start; }
+  .toc ol { flex-direction: column; gap: 2px; }
+  .toc a { border: 0; background: none; padding: 5px 10px; border-left: 2px solid var(--line); border-radius: 0; }
+  .toc a[aria-current="true"] { border-left-color: var(--accent); background: none; }
+}
+
+/* Cabecera */
+header.top { display: grid; gap: 18px; padding-bottom: 40px; }
+header.top h1 { font-size: clamp(2.4rem, 5vw, 3.4rem); font-weight: 600; letter-spacing: -.01em; }
+.lede { font-size: 1.12rem; color: var(--muted); max-width: 66ch; }
+.stackline { font-family: var(--font-mono); font-size: .82rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.stackline span + span::before { content: "·"; margin-right: 14px; color: var(--faint); }
+.estado {
+  display: grid;
+  gap: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin-top: 8px;
+}
+.estado > div { display: grid; grid-template-columns: 7.2rem minmax(0, 1fr); gap: 14px; align-items: baseline; padding: 12px 16px; }
+.estado > div + div { border-top: 1px solid var(--line); }
+@media (max-width: 520px) { .estado > div { grid-template-columns: minmax(0, 1fr); gap: 6px; } }
+
+/* Fichas de estado */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: .76rem;
+  font-weight: 600;
+  letter-spacing: .03em;
+  padding: 2px 9px 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+  width: fit-content;
+}
+.chip::before { font-family: var(--font-mono); font-weight: 500; }
+.chip.ok { color: var(--ok); background: var(--ok-bg); }
+.chip.ok::before { content: "✓"; }
+.chip.pend { color: var(--warn); background: var(--warn-bg); }
+.chip.pend::before { content: "◐"; }
+.chip.open { color: var(--open); background: var(--open-bg); }
+.chip.open::before { content: "?"; }
+
+/* Secciones */
+section { border-top: 1px solid var(--line); padding-block: 44px; display: grid; gap: 18px; min-width: 0; }
+section > header { display: grid; gap: 10px; }
+section > header .titulo { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+
+/* Figuras */
+figure { margin: 8px 0 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.fig-scroll { overflow-x: auto; padding: 18px; }
+.diagram { display: block; width: 100%; min-width: 860px; height: auto; font-family: var(--font-body); }
+figcaption { border-top: 1px solid var(--line); padding: 12px 18px 14px; color: var(--muted); font-size: .9rem; max-width: none; }
+.diagram .d-box { fill: var(--surface-2); stroke: var(--line-strong); stroke-width: 1.25; }
+.diagram .d-new { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.6; }
+.diagram .d-old { fill: var(--surface-2); stroke: var(--faint); stroke-width: 1.25; stroke-dasharray: 5 4; }
+.diagram .d-frame { fill: var(--tint); stroke: var(--line-strong); stroke-width: 1.25; stroke-dasharray: 6 5; }
+.diagram .d-svc { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1.25; }
+.diagram .d-task { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1; }
+.diagram .d-task-back { fill: var(--surface-2); stroke: var(--line); stroke-width: 1; }
+.diagram .d-tag { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1; }
+.diagram .d-t { font-size: 15px; font-weight: 600; fill: var(--ink); }
+.diagram .d-s { font-size: 12.5px; fill: var(--muted); }
+.diagram .d-l { font-family: var(--font-mono); font-size: 12px; fill: var(--muted); }
+.diagram .d-lsm { font-family: var(--font-mono); font-size: 10.5px; fill: var(--muted); }
+.diagram .d-cap { font-size: 11.5px; font-weight: 600; letter-spacing: .08em; fill: var(--faint); }
+.diagram .d-tag-t { font-size: 12.5px; font-weight: 600; fill: var(--accent-ink); }
+.diagram .d-edge { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+.diagram .d-edge-accent { stroke: var(--accent); stroke-width: 1.75; fill: none; }
+.diagram .d-head { fill: var(--muted); }
+.diagram .d-head-accent { fill: var(--accent); }
+
+/* Tablas */
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: .92rem; }
+th {
+  text-align: left;
+  font-weight: 600;
+  font-size: .74rem;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--faint);
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line-strong);
+  white-space: nowrap;
+}
+td { padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+td.mono, th.num, td.num { font-family: var(--font-mono); font-size: .86rem; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.nowrap { white-space: nowrap; }
+
+details { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+details > summary { cursor: pointer; padding: 12px 16px; font-weight: 600; color: var(--ink); list-style-position: inside; }
+details[open] > summary { border-bottom: 1px solid var(--line); }
+details .table-wrap { border: 0; border-radius: 0 0 10px 10px; }
+
+/* Capas de módulos */
+.capas { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
+@media (min-width: 760px) { .capas { grid-template-columns: repeat(2, minmax(0, 1fr)); } .capas .app + .app { border-left: 1px solid var(--line); } }
+.capas .app { padding: 18px; display: grid; gap: 4px; align-content: start; min-width: 0; }
+.capas .app + .app { border-top: 1px solid var(--line); }
+@media (min-width: 760px) { .capas .app + .app { border-top: 0; } }
+.app-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.app-head strong { font-family: var(--font-display); font-size: 1.15rem; }
+.app-head span { font-family: var(--font-mono); font-size: .8rem; color: var(--faint); }
+.capa { display: grid; grid-template-columns: 2.4rem minmax(0, 1fr); gap: 10px; align-items: center; padding: 7px 0; border-top: 1px dashed var(--line); }
+.capa:first-of-type { border-top: 0; }
+.capa > span { font-family: var(--font-mono); font-size: .75rem; color: var(--faint); }
+.mods { display: flex; flex-wrap: wrap; gap: 6px; }
+.mod {
+  font-family: var(--font-mono);
+  font-size: .82rem;
+  padding: 3px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.mod.base { background: var(--tint); border-color: var(--accent); color: var(--accent-ink); }
+
+/* Tarjetas de dos columnas */
+.pares { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+@media (min-width: 760px) { .pares { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.tres { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+@media (min-width: 900px) { .tres { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.bloque { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.bloque h4 { margin: 0; font-family: var(--font-display); font-size: 1.05rem; font-weight: 600; }
+.bloque ul { margin: 0; padding-left: 1.1rem; display: grid; gap: 6px; font-size: .93rem; }
+.bloque p { font-size: .93rem; }
+
+/* Recorrido del participante */
+.recorrido { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; counter-reset: etapa; }
+@media (min-width: 560px) { .recorrido { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 900px) { .recorrido { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.recorrido li { counter-increment: etapa; padding: 16px 18px; display: grid; gap: 6px; align-content: start; min-width: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); margin: 0 -1px -1px 0; }
+.recorrido li::before { content: counter(etapa, decimal-leading-zero); font-family: var(--font-mono); font-size: .78rem; color: var(--accent-ink); }
+.recorrido strong { font-family: var(--font-display); font-size: 1.1rem; font-weight: 600; }
+.recorrido p { font-size: .93rem; }
+.recorrido code { justify-self: start; font-size: .78rem; }
+
+/* Cifras */
+.cifras { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.cifra { padding: 16px 18px; display: grid; gap: 4px; align-content: start; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); margin: 0 -1px -1px 0; }
+.cifra b { font-family: var(--font-display); font-size: 2.1rem; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+.cifra span { font-weight: 600; font-size: .95rem; }
+.cifra small { color: var(--muted); font-size: .85rem; line-height: 1.45; }
+
+/* Pasos */
+ol.pasos { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; counter-reset: paso; max-width: 80ch; }
+ol.pasos > li { counter-increment: paso; display: grid; grid-template-columns: 2.2rem minmax(0, 1fr); gap: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+ol.pasos > li::before {
+  content: counter(paso);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.05rem;
+  width: 2rem; height: 2rem;
+  display: grid; place-items: center;
+  border-radius: 50%;
+  border: 1.5px solid var(--line-strong);
+  color: var(--muted);
+}
+.paso-cuerpo { display: grid; gap: 8px; min-width: 0; }
+.paso-cuerpo .titulo { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.paso-cuerpo strong { font-size: 1.02rem; }
+.paso-cuerpo ul { padding-left: 1.1rem; display: grid; gap: 6px; font-size: .94rem; }
+
+/* Barras */
+.barras-par { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+@media (min-width: 760px) { .barras-par { grid-template-columns: repeat(2, minmax(0, 1fr)); } .barras-par > div + div { border-left: 1px solid var(--line); } }
+.barras-par > div { padding: 16px 18px; display: grid; gap: 6px; align-content: start; min-width: 0; }
+.barras-par > div + div { border-top: 1px solid var(--line); }
+@media (min-width: 760px) { .barras-par > div + div { border-top: 0; } }
+.barra { display: grid; grid-template-columns: 7.6rem minmax(0, 1fr) 2rem; gap: 10px; align-items: center; font-size: .85rem; }
+.barra code { background: none; padding: 0; font-size: .82rem; color: var(--ink); }
+.pista { height: 10px; position: relative; border-left: 1px solid var(--line-strong); }
+.pista i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); border-radius: 0 4px 4px 0; }
+.barra b { font-family: var(--font-mono); font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Listas de hechos */
+dl.hechos { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+dl.hechos > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 14px 18px; }
+dl.hechos > div + div { border-top: 1px solid var(--line); }
+@media (min-width: 760px) { dl.hechos > div { grid-template-columns: 11rem minmax(0, 1fr); gap: 18px; } }
+dl.hechos dt { font-weight: 600; }
+dl.hechos dd { margin: 0; color: var(--ink); font-size: .94rem; }
+
+ul.abiertas { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; max-width: 80ch; }
+ul.abiertas li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: baseline; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; font-size: .95rem; }
+
+footer.pie { border-top: 1px solid var(--line); padding-top: 24px; color: var(--muted); font-size: .88rem; max-width: 80ch; }
+</style>
+
+<div class="page">
+  <nav class="toc" aria-label="Índice">
+    <div class="eyebrow">Contenido</div>
+    <ol>
+      <li><a href="#alcance">Alcance</a></li>
+      <li><a href="#vista-general">Vista general</a></li>
+      <li><a href="#modulos">Las apps por dentro</a></li>
+      <li><a href="#datos">La base de datos</a></li>
+      <li><a href="#migracion">De los SP a Java</a></li>
+      <li><a href="#aws">Plataforma en AWS</a></li>
+      <li><a href="#seguridad">Seguridad</a></li>
+      <li><a href="#entrega">Construcción y corte</a></li>
+      <li><a href="#pendientes">Lo que falta</a></li>
+      <li><a href="#stack">Stack y versiones</a></li>
+    </ol>
+  </nav>
+
+  <main>
+    <header class="top">
+      <div class="eyebrow">Arquitectura final · 12 de noviembre de 2026</div>
+      <h1>Bim Beneficios</h1>
+      <p class="lede">Beneficios para los participantes del BIM. Dos microservicios, la Api y el Admin, corren como contenedores en ECS sobre Fargate y comparten una base PostgreSQL. Por fuera se comportan como el sistema actual: mismas URL, mismo JSON y mismas pantallas.</p>
+      <div class="stackline"><span>Java 25</span><span>Spring Boot 4.1.2</span><span>Spring Modulith 2.1.2</span><span>PostgreSQL 18</span><span>ECS sobre Fargate</span></div>
+      <div class="estado" role="list" aria-label="Estado de la migración">
+        <div role="listitem"><span class="chip ok">Hecho</span><span>Fases 1 a 6e: Spring Boot 4, módulos de Modulith, librerías del Admin al día, despliegue en ECS sobre Fargate, la revisión de seguridad y las piezas de transacciones y de log que usará la migración.</span></div>
+        <div role="listitem"><span class="chip pend">Pendiente</span><span>La lógica que hoy vive en 131 procedimientos almacenados (SP) pasa a Java, con <code>JdbcClient</code> en los DAO. <a href="#migracion">Ver el plan</a>.</span></div>
+        <div role="listitem"><span class="chip pend">Pendiente</span><span>Fase 6b: los datos de AWS para armar la infraestructura (Redis, bucket, ALB y red). <a href="#pendientes">Ver la lista</a>.</span></div>
+      </div>
+    </header>
+
+    <!-- ============ ALCANCE ============ -->
+    <section id="alcance">
+      <header>
+        <h2>Alcance</h2>
+        <div class="prose">
+          <p>Bim Beneficios es el programa de beneficios para los participantes del BIM. El participante suma puntos, sube de nivel y canjea beneficios de las marcas por cupones. Los operadores administran el programa desde el Admin, y la Api atiende a los canales del participante y a los sistemas que se integran.</p>
+          <p>Esta sección describe qué hace el sistema: sus conceptos, las reglas que aplica, los contratos con los sistemas que se integran y lo que hace cada área del Admin. Las reglas son las de hoy, y la migración las conserva tal cual.</p>
+        </div>
+      </header>
+
+      <h3>El recorrido del participante</h3>
+      <ol class="recorrido" aria-label="El recorrido del participante, en cuatro pasos">
+        <li><strong>Ingresa</strong><p>Un integrador pide, con su usuario Basic, el token del participante. La primera vez, el participante queda registrado en el nivel inicial.</p><code>POST /auth/token</code></li>
+        <li><strong>Suma puntos</strong><p>Los puntos llegan del datalake como eventos. Los puntos vigentes del participante definen su nivel.</p><code>POST /datalake/v1/events</code></li>
+        <li><strong>Canjea</strong><p>Busca beneficios por categoría, marca o departamento. Al canjear uno, recibe un cupón con código QR.</p><code>POST /api/benefit/redeem</code></li>
+        <li><strong>Consume</strong><p>En el local de la marca, ValidCode informa el consumo del cupón.</p><code>POST /validcode/exchange</code></li>
+      </ol>
+
+      <div class="pares">
+        <div class="bloque">
+          <h4>Dentro de este sistema</h4>
+          <ul>
+            <li><strong>La Api</strong>, que usan la web y la app del participante: nivel y puntos, beneficios, marcas, canjes, cupones, banners y preguntas frecuentes. También atiende a los integradores: el token, el consumo y el reporte de ValidCode, los eventos de puntos y las exportaciones al datalake.</li>
+            <li><strong>El Admin</strong>, donde los operadores administran marcas, locales, categorías, niveles, beneficios y sus cupones, destacados, banners, pop-ups, eventos y preguntas frecuentes. También hacen cargas en Excel, cambian el estado de los participantes y sacan seis reportes.</li>
+            <li><strong>La base de datos</strong>, que hoy guarda también la lógica en los SP, y las imágenes y cargas en S3.</li>
+          </ul>
+        </div>
+        <div class="bloque">
+          <h4>Fuera de este sistema</h4>
+          <ul>
+            <li>La web y la app del participante: usan la Api, pero no están en este repositorio.</li>
+            <li>Los integradores: quien pide el token del participante, ValidCode y el datalake. Entran a la Api con usuario Basic.</li>
+            <li>Keycloak, para el ingreso con Microsoft, y SendGrid, para el correo del OTP.</li>
+            <li>La infraestructura de AWS, que se arma con los datos pendientes de la fase 6b.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>El modelo del negocio</h3>
+      <figure>
+        <div class="fig-scroll">
+          <svg class="diagram" viewBox="0 0 1040 358" role="img" aria-label="Modelo del negocio: el token identifica al participante; los eventos del datalake suman puntos, que definen el nivel; el participante canjea un beneficio, que exige un nivel y lo ofrece una marca; el beneficio emite un cupón, que toma su código de los códigos cargados, y ValidCode informa su consumo.">
+            <defs>
+              <marker id="f3-flecha" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0,1 L9,5 L0,9 z" class="d-head"/>
+              </marker>
+              <marker id="f3-acento" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0,1 L9,5 L0,9 z" class="d-head-accent"/>
+              </marker>
+            </defs>
+
+            <rect class="d-box" x="20" y="20" width="144" height="58" rx="8"/>
+            <text class="d-t" x="34" y="44">Evento</text>
+            <text class="d-s" x="34" y="64">del datalake</text>
+
+            <rect class="d-box" x="234" y="20" width="144" height="58" rx="8"/>
+            <text class="d-t" x="248" y="44">Puntos</text>
+            <text class="d-s" x="248" y="64">con vencimiento</text>
+
+            <rect class="d-box" x="448" y="20" width="144" height="58" rx="8"/>
+            <text class="d-t" x="462" y="44">Nivel</text>
+            <text class="d-s" x="462" y="64">rango de puntos</text>
+
+            <rect class="d-box" x="20" y="150" width="144" height="58" rx="8"/>
+            <text class="d-t" x="34" y="174">Token</text>
+            <text class="d-s" x="34" y="194">vale 120 minutos</text>
+
+            <rect class="d-box" x="234" y="150" width="144" height="58" rx="8"/>
+            <text class="d-t" x="248" y="174">Participante</text>
+            <text class="d-s" x="248" y="194">por su usuario</text>
+
+            <rect class="d-box" x="448" y="150" width="144" height="58" rx="8"/>
+            <text class="d-t" x="462" y="174">Beneficio</text>
+            <text class="d-s" x="462" y="194">stock, frecuencia</text>
+
+            <rect class="d-box" x="662" y="150" width="144" height="58" rx="8"/>
+            <text class="d-t" x="676" y="174">Cupón</text>
+            <text class="d-s" x="676" y="194">código y QR</text>
+
+            <rect class="d-box" x="876" y="150" width="144" height="58" rx="8"/>
+            <text class="d-t" x="890" y="174">Consumo</text>
+            <text class="d-s" x="890" y="194">monto y reparto</text>
+
+            <rect class="d-box" x="448" y="280" width="144" height="58" rx="8"/>
+            <text class="d-t" x="462" y="304">Marca y locales</text>
+            <text class="d-s" x="462" y="324">por departamento</text>
+
+            <rect class="d-box" x="662" y="280" width="144" height="58" rx="8"/>
+            <text class="d-t" x="676" y="304">Códigos</text>
+            <text class="d-s" x="676" y="324">cargados en Excel</text>
+
+            <line class="d-edge" x1="164" y1="49" x2="232" y2="49" marker-end="url(#f3-flecha)"/>
+            <text class="d-lsm" x="198" y="42" text-anchor="middle">suman</text>
+            <line class="d-edge" x1="378" y1="49" x2="446" y2="49" marker-end="url(#f3-flecha)"/>
+            <text class="d-lsm" x="412" y="42" text-anchor="middle">definen</text>
+
+            <line class="d-edge" x1="306" y1="150" x2="306" y2="80" marker-end="url(#f3-flecha)"/>
+            <text class="d-lsm" x="314" y="119">acumula</text>
+            <line class="d-edge" x1="520" y1="150" x2="520" y2="80" marker-end="url(#f3-flecha)"/>
+            <text class="d-lsm" x="528" y="119">exige</text>
+
+            <line class="d-edge" x1="164" y1="179" x2="232" y2="179" marker-end="url(#f3-flecha)"/>
+            <text class="d-lsm" x="198" y="172" text-anchor="middle">identifica</text>
+            <line class="d-edge-accent" x1="378" y1="179" x2="446" y2="179" marker-end="url(#f3-acento)"/>
+            <text class="d-lsm" x="412" y="172" text-anchor="middle">canjea</text>
+            <line class="d-edge-accent" x1="592" y1="179" x2="660" y2="179" marker-end="url(#f3-acento)"/>
+            <text class="d-lsm" x="626" y="172" text-anchor="middle">emite</text>
+            <line class="d-edge-accent" x1="806" y1="179" x2="874" y2="179" marker-end="url(#f3-acento)"/>
+            <text class="d-lsm" x="840" y="172" text-anchor="middle">ValidCode</text>
+
+            <line class="d-edge" x1="520" y1="280" x2="520" y2="210" marker-end="url(#f3-flecha)"/>
+            <text class="d-lsm" x="528" y="249">ofrece</text>
+            <line class="d-edge" x1="734" y1="280" x2="734" y2="210" marker-end="url(#f3-flecha)"/>
+            <text class="d-lsm" x="742" y="249">dan el código</text>
+          </svg>
+        </div>
+        <figcaption>Arriba, cómo se ganan los puntos y el nivel. Al medio, en color, el camino del canje: el participante canjea un beneficio, recibe un cupón y ValidCode informa su consumo. Abajo, lo que cargan los operadores. Un beneficio exige un nivel mínimo, y el cupón toma su código de la precarga o de un código reutilizable; si no, lo genera la base.</figcaption>
+      </figure>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Concepto</th><th>Qué es</th><th>Dónde se guarda</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Participante</strong></td><td>La persona del BIM, identificada por su <code>usuario</code>. Se registra sola la primera vez que se pide su token o llega un evento suyo. Tiene estado (activo o inactivo), nivel y saldo de puntos.</td><td class="mono">tb_participante, tb_participante_token</td></tr>
+            <tr><td><strong>Evento</strong></td><td>El catálogo de códigos de evento, con los puntos que da cada uno. Lo que envía el datalake se guarda primero en un log, con su estado.</td><td class="mono">tb_evento, tb_log_evento</td></tr>
+            <tr><td><strong>Puntos</strong></td><td>Los puntos de cada evento procesado, con su fecha de vencimiento. Los vigentes son los que cuentan.</td><td class="mono">tb_participante_puntos, tb_configuracion</td></tr>
+            <tr><td><strong>Nivel</strong></td><td>Un rango de puntos (mínimo y máximo) con su orden e imagen. El participante está en el nivel cuyo rango contiene sus puntos vigentes; cada cambio queda en un historial.</td><td class="mono">tb_catalogo, tb_participante_nivel</td></tr>
+            <tr><td><strong>Marca, local y categoría</strong></td><td>La marca ofrece los beneficios y tiene locales en cada departamento. La categoría agrupa los beneficios.</td><td class="mono">tb_marca, tb_local, tb_categoria, tb_ubigeo</td></tr>
+            <tr><td><strong>Beneficio</strong></td><td>Lo que ofrece una marca. Tiene un tipo (descuento en porcentaje, oferta con precio o solo texto), una forma de canje (en tienda o virtual), un nivel mínimo, una categoría, fechas de campaña, stock, frecuencia por participante y vigencia del cupón. Si es subvencionado, indica qué porcentaje del descuento paga Bim.</td><td class="mono">tb_beneficio, tb_tipo_beneficio, tb_tipo_canje</td></tr>
+            <tr><td><strong>Destacado</strong></td><td>Un beneficio que la Api muestra entre los destacados. Mientras está activo, solo pueden canjearlo los usuarios cargados para él en Promociones.</td><td class="mono">tb_beneficio_destacado, tb_beneficio_destacado_participante</td></tr>
+            <tr><td><strong>Cupón</strong></td><td>Lo que recibe el participante al canjear: un código, su QR, la fecha de inicio y la de fin, y un estado (activo, consumido, anulado o vencido). Copia el tipo, el valor y el tope del beneficio al momento del canje.</td><td class="mono">tb_beneficio_cupon, tb_estado_cupon</td></tr>
+            <tr><td><strong>Códigos cargados</strong></td><td>Precarga: códigos de un solo uso que da la marca. Reutilizables: un mismo código con una cantidad de usos.</td><td class="mono">tb_beneficio_precarga, tb_beneficio_reutilizable</td></tr>
+            <tr><td><strong>Transacción</strong></td><td>El registro de cada canje y de cada consumo, con el dispositivo (iOS, Android o web) y la IP.</td><td class="mono">tb_transaccion, tb_tipo_operacion, tb_tipo_dispositivo</td></tr>
+            <tr><td><strong>Consumo</strong></td><td>Lo informa ValidCode: el monto de la compra, el descuento y el monto final. Si el beneficio es subvencionado, también cuánto paga la marca y cuánto paga Bim.</td><td class="mono">tb_beneficio_cupon_consumo</td></tr>
+            <tr><td><strong>Visita</strong></td><td>Cada consulta de una categoría, una marca, un beneficio o un destacado, por dispositivo. Con ellas se arman el gráfico del inicio y el reporte de beneficios visitados.</td><td class="mono">tb_visitas</td></tr>
+            <tr><td><strong>Contenido</strong></td><td>Banners, pop-ups y preguntas frecuentes.</td><td class="mono">tb_configuracion_banner, tb_pop_up, tb_faq</td></tr>
+            <tr><td><strong>Usuarios del Admin</strong></td><td>Los operadores. Cada uno tiene un rol, el rol le da sus menús y cada menú le da sus URL.</td><td class="mono">sch_admin: tb_usuario, tb_rol, tb_menu, tb_rol_menu, tb_menu_comun</td></tr>
+            <tr><td><strong>Usuarios de la Api</strong></td><td>Los integradores, con usuario Basic y un rol para cada ruta.</td><td class="mono">sch_api: tb_usuario_api, tb_rol_api, tb_usuario_rol_api</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Reglas del negocio</h3>
+      <div class="pares">
+        <div class="bloque">
+          <h4>Puntos y niveles</h4>
+          <ul>
+            <li>El datalake envía eventos con <code>userId</code>, <code>transactionId</code>, <code>eventCode</code> y <code>date</code>, hasta 10 000 por envío.</li>
+            <li>Los puntos de cada evento los fija su código en el catálogo de eventos, que el operador ajusta en el Admin.</li>
+            <li>Los puntos vencen en la <code>expirationDate</code> del evento o, si no viene, en <code>date</code> más los días de vigencia configurados.</li>
+            <li>Un <code>transactionId</code> repetido no suma puntos (<code>REPETIDO</code>), y tampoco un código inexistente o inactivo (<code>EVENTO NO ENCONTRADO</code>). Si el <code>userId</code> no existe, el participante se registra.</li>
+            <li>Cada evento queda primero en el log, en su propia transacción: si el proceso falla, el log queda con <code>ERROR</code>. La respuesta trae, por cada evento, <code>status</code>, <code>pointsAwarded</code>, <code>currentBalance</code> y <code>currentLevel</code>.</li>
+            <li>El nivel se recalcula al procesar un evento, al validar un canje y cada noche a las 00:05 de Lima, para los participantes con puntos vencidos o con cambios en los rangos de los niveles. La tarea nocturna corre una sola vez aunque haya varias réplicas.</li>
+          </ul>
+        </div>
+        <div class="bloque">
+          <h4>Canje</h4>
+          <p class="muted">La base valida en este orden. Entre paréntesis, el código que devuelve.</p>
+          <ul>
+            <li>El beneficio existe, está activo y en campaña. Si es un destacado activo, el participante tiene que estar entre sus usuarios (<code>-1</code>).</li>
+            <li>El beneficio no es solo informativo (<code>-7</code>), y el participante existe y está activo (<code>-2</code>).</li>
+            <li>El nivel del participante, calculado con sus puntos vigentes en ese momento, alcanza el nivel del beneficio (<code>-8</code>).</li>
+            <li>El participante no tiene un cupón vigente del mismo beneficio (<code>-5</code>).</li>
+            <li>Quedan códigos de precarga (<code>-6</code>) o usos del código reutilizable (<code>-3</code>).</li>
+            <li>Queda stock: los cupones activos y consumidos no llegan al stock del beneficio. Un stock de -1 no tiene límite (<code>-3</code>).</li>
+            <li>No se superó la frecuencia, que es cuántos canjes puede hacer un participante en un periodo (<code>-4</code>).</li>
+            <li>Los canjes simultáneos de un mismo beneficio se validan uno tras otro. Un canje rechazado responde 409 con el mensaje de su código.</li>
+            <li>El cupón vence cuando se cumple la vigencia del beneficio, contada desde el canje. Si el beneficio no tiene vigencia, vence al terminar la campaña.</li>
+          </ul>
+        </div>
+        <div class="bloque">
+          <h4>Consumo</h4>
+          <ul>
+            <li>ValidCode envía el código del cupón, el monto de la compra, la marca y el local.</li>
+            <li>La base bloquea la fila del cupón, así que cada cupón se consume una sola vez (<code>-4</code> si ya se usó). También rechaza un cupón inexistente, vencido o reutilizable (<code>-2</code>), uno anulado (<code>-3</code>) y uno de otra marca (<code>-6</code>).</li>
+            <li><strong>Descuento:</strong> el porcentaje del monto, con el tope del beneficio como máximo.</li>
+            <li><strong>Oferta:</strong> el monto final es el precio de oferta. Si ese precio supera al de la compra, responde <code>-5</code>.</li>
+            <li><strong>Texto:</strong> no hay descuento.</li>
+            <li>Los montos se redondean a céntimos, con el medio céntimo hacia arriba.</li>
+            <li>Si el beneficio es subvencionado, Bim paga su porcentaje del descuento y la marca el resto. El monto de la marca se redondea a céntimos y Bim paga la diferencia, así que la suma da el descuento exacto.</li>
+            <li>El descuento sale del cupón, tal como quedó al canjear. La subvención y el reparto salen del beneficio al momento del consumo. También se guarda el nivel del participante en ese momento.</li>
+          </ul>
+        </div>
+        <div class="bloque">
+          <h4>Cupones y códigos</h4>
+          <ul>
+            <li>El código de un cupón tiene tres orígenes posibles: un código de la precarga, un código reutilizable al que se le descuenta un uso o, si el beneficio no usa ninguno de los dos, un código que genera la base.</li>
+            <li>La precarga automática carga el código y deja el cupón ya emitido a nombre del participante técnico <code>Precarga</code>, sin que nadie lo canjee. <code>Precarga</code> no puede pedir token, y ni los reportes de canjes ni el listado de participantes lo muestran.</li>
+            <li>El QR del cupón es una imagen JPEG que se pide con su identificador, sin autenticación.</li>
+            <li>Las fechas se graban en la hora de Lima.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>Contratos de integración</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Ruta</th><th>Quién la usa</th><th>Autenticación</th><th>Qué hace</th></tr></thead>
+          <tbody>
+            <tr><td class="mono nowrap">POST /auth/token</td><td>Integrador con rol <code>AUTH</code></td><td>Basic</td><td>Recibe el <code>username</code> del participante y devuelve su token, que vale 120 minutos. Si el participante no existe, lo registra en el nivel inicial. Uno inactivo no recibe token.</td></tr>
+            <tr><td class="mono nowrap">POST /auth/token/refresh</td><td>Integrador con rol <code>AUTH</code></td><td>Basic</td><td>Recibe un <code>token</code> con firma válida, vencido hace menos de 24 horas, y devuelve uno nuevo.</td></tr>
+            <tr><td class="mono nowrap">/api/**</td><td>Web y app del participante</td><td>Bearer</td><td>Perfil, nivel y puntos; categorías, marcas y beneficios, con filtros; canje, cupones, banners y preguntas frecuentes.</td></tr>
+            <tr><td class="mono nowrap">GET /api/qr-code/{code}</td><td>La web o la app, al mostrar el cupón</td><td>Ninguna</td><td>La imagen JPEG del QR del cupón.</td></tr>
+            <tr><td class="mono nowrap">POST /validcode/exchange</td><td>ValidCode, con rol <code>VALID_CODE</code></td><td>Basic</td><td>Consume un cupón y devuelve los montos: <code>consumption</code>, <code>discountAmount</code> y <code>finalAmount</code>.</td></tr>
+            <tr><td class="mono nowrap">POST /validcode/report/consumos</td><td>ValidCode, con rol <code>VALID_CODE</code></td><td>Basic</td><td>Los consumos, con filtros y paginación.</td></tr>
+            <tr><td class="mono nowrap">POST /datalake/v1/events</td><td>Datalake, con rol <code>DATALAKE</code></td><td>Basic</td><td>Registra hasta 10 000 eventos de puntos y responde el resultado de cada uno.</td></tr>
+            <tr><td class="mono nowrap">GET /datalake/v1/export/…</td><td>Datalake, con rol <code>DATALAKE</code></td><td>Basic</td><td><code>users</code> exporta los participantes. <code>coupons?date=</code> y <code>redemptions?date=</code> exportan los cupones y los consumos de esa fecha.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="prose">
+        <ul>
+          <li>Todas las rutas cuelgan de <code>/BimBeneficiosApi</code>. El JSON va en inglés (camelCase); la base y el Admin, en español.</li>
+          <li>El token viaja en <code>Authorization: Bearer</code>. La Api lo valida contra la base, con una caché de 5 minutos, y la base guarda solo su huella SHA-256.</li>
+          <li>Algunas respuestas para el participante llevan su nivel actual en la cabecera <code>X-Live-Level</code>.</li>
+          <li>Los listados se paginan con <code>page</code>, que empieza en 1, y <code>results</code>, que va de 1 a 1000 y por defecto es 10.</li>
+          <li>Los errores salen con <code>code</code> y <code>message</code>. Un campo desconocido en el JSON responde 400.</li>
+        </ul>
+      </div>
+
+      <h3>El Admin, por área</h3>
+      <div class="pares">
+        <div class="bloque">
+          <h4>Ingreso y permisos</h4>
+          <ul>
+            <li>El operador ingresa con su usuario y un código OTP que le llega por correo y vale 5 minutos; por diseño, no hay clave. También puede ingresar con su cuenta Microsoft, por Keycloak.</li>
+            <li>Cada usuario tiene un rol, el rol le da sus menús y cada menú le da sus URL. Una ruta que no está en ningún menú se niega.</li>
+            <li>La sesión vive en Redis y vence a los 120 minutos sin uso. Un usuario o un rol desactivado pierde el acceso en un minuto.</li>
+            <li>Ningún operador puede modificar su propio usuario.</li>
+          </ul>
+        </div>
+        <div class="bloque">
+          <h4>Catálogo y contenido</h4>
+          <ul>
+            <li>Marcas, locales, categorías y niveles (con su rango de puntos e imagen).</li>
+            <li>Beneficios con sus imágenes, y el catálogo de eventos con sus puntos.</li>
+            <li>Destacados (Promociones), con los usuarios que pueden canjearlos.</li>
+            <li>Banners, pop-ups y preguntas frecuentes.</li>
+            <li>Participantes: listado, activación, Excel y recálculo de niveles, que corre en segundo plano.</li>
+          </ul>
+        </div>
+        <div class="bloque">
+          <h4>Cargas en Excel</h4>
+          <ul>
+            <li>Hay ocho formatos, y el Admin ofrece sus plantillas: marcas, locales, categorías, beneficios, beneficios reutilizables, cupones (precarga), cupones automáticos y usuarios de promociones.</li>
+            <li>Cada carga se valida fila por fila, y las filas con error se descargan en un Excel. El archivo cargado queda en S3 como histórico, salvo el de la precarga manual.</li>
+            <li>Las imágenes se suben a S3 en un zip o sueltas, sin SVG. Un Excel puede pesar hasta 20 MB.</li>
+          </ul>
+        </div>
+        <div class="bloque">
+          <h4>Reportes</h4>
+          <ul>
+            <li>Son seis, cada uno con un listado paginado y su descarga en Excel: beneficios canjeados, beneficios visitados, beneficios favoritos, beneficios subvencionados, canjes y consumos.</li>
+            <li>No muestran documento ni nombres: el participante aparece por su usuario.</li>
+            <li>El inicio muestra un gráfico de las visitas por fecha.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="prose">
+        <p><strong>Datos personales.</strong> La base guarda el usuario y el nombre del participante, y el documento y el nombre que envía ValidCode al consumir. Ni los reportes ni los logs los muestran.</p>
+      </div>
+    </section>
+
+    <!-- ============ VISTA GENERAL ============ -->
+    <section id="vista-general">
+      <header>
+        <h2>Vista general</h2>
+        <div class="prose">
+          <p>La Api y el Admin corren con dos tareas cada uno, en subredes privadas de dos zonas, detrás de un solo balanceador. Comparten la base y el Redis, y no se llaman entre sí.</p>
+        </div>
+      </header>
+
+      <figure>
+        <div class="fig-scroll">
+          <svg class="diagram" viewBox="0 0 1040 664" role="img" aria-label="Clientes, WAF y ALB, las dos apps en ECS Fargate con su colector ADOT, y los servicios que usan: PostgreSQL, Redis, S3, SSM, Keycloak, SendGrid, X-Ray y CloudWatch.">
+            <defs>
+              <marker id="f1-flecha" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0,1 L9,5 L0,9 z" class="d-head"/>
+              </marker>
+            </defs>
+
+            <!-- Clientes -->
+            <rect class="d-box" x="20" y="24" width="230" height="60" rx="8"/>
+            <text class="d-t" x="34" y="49">Web y app de participantes</text>
+            <text class="d-s" x="34" y="70">Angular · token JWT</text>
+
+            <rect class="d-box" x="275" y="24" width="230" height="60" rx="8"/>
+            <text class="d-t" x="289" y="49">Integradores</text>
+            <text class="d-s" x="289" y="70">ValidCode · Datalake · Basic</text>
+
+            <rect class="d-box" x="530" y="24" width="230" height="60" rx="8"/>
+            <text class="d-t" x="544" y="49">Operadores del Admin</text>
+            <text class="d-s" x="544" y="70">navegador · OTP o Microsoft</text>
+
+            <line class="d-edge" x1="135" y1="84" x2="135" y2="124" marker-end="url(#f1-flecha)"/>
+            <text class="d-l" x="143" y="110">/api/**</text>
+            <line class="d-edge" x1="390" y1="84" x2="390" y2="124" marker-end="url(#f1-flecha)"/>
+            <text class="d-l" x="398" y="110">/auth · /validcode · /datalake</text>
+            <line class="d-edge" x1="645" y1="84" x2="645" y2="124" marker-end="url(#f1-flecha)"/>
+            <text class="d-l" x="653" y="110">/BimBeneficiosAdmin</text>
+
+            <!-- Borde -->
+            <rect class="d-box" x="20" y="126" width="740" height="48" rx="8"/>
+            <text class="d-t" x="36" y="156">AWS WAF → ALB</text>
+            <text class="d-s" x="744" y="156" text-anchor="end">solo HTTPS · idle timeout 120 s · afinidad en el Admin</text>
+
+            <!-- CI -->
+            <rect class="d-box" x="800" y="24" width="220" height="60" rx="8"/>
+            <text class="d-t" x="816" y="49">Jenkins</text>
+            <text class="d-s" x="816" y="70">pruebas · imágenes · publica</text>
+            <line class="d-edge" x1="910" y1="84" x2="910" y2="124" marker-end="url(#f1-flecha)"/>
+            <text class="d-l" x="918" y="110">push</text>
+            <rect class="d-box" x="800" y="126" width="220" height="48" rx="8"/>
+            <text class="d-t" x="816" y="146">ECR</text>
+            <text class="d-s" x="816" y="164">imágenes por digest</text>
+
+            <!-- ECS -->
+            <rect class="d-frame" x="20" y="214" width="740" height="216" rx="12"/>
+            <text class="d-cap" x="400" y="238" text-anchor="middle">ECS SOBRE FARGATE · SUBREDES PRIVADAS EN 2 ZONAS</text>
+
+            <line class="d-edge" x1="120" y1="174" x2="120" y2="248" marker-end="url(#f1-flecha)"/>
+            <text class="d-l" x="128" y="200">/BimBeneficiosApi</text>
+            <line class="d-edge" x1="680" y1="174" x2="680" y2="248" marker-end="url(#f1-flecha)"/>
+            <text class="d-l" x="672" y="200" text-anchor="end">/BimBeneficiosAdmin</text>
+
+            <!-- Servicio Api -->
+            <rect class="d-svc" x="40" y="250" width="340" height="164" rx="10"/>
+            <text class="d-t" x="56" y="274">Api</text>
+            <text class="d-s" x="364" y="274" text-anchor="end">2 tareas</text>
+            <rect class="d-task-back" x="66" y="286" width="298" height="112" rx="8"/>
+            <rect class="d-task" x="58" y="294" width="298" height="112" rx="8"/>
+            <rect class="d-box" x="72" y="306" width="164" height="88" rx="6"/>
+            <text class="d-t" x="86" y="330">App · jar</text>
+            <text class="d-s" x="86" y="350">Corretto 25</text>
+            <text class="d-s" x="86" y="368">1536 MB · uid 10001</text>
+            <rect class="d-box" x="270" y="306" width="74" height="88" rx="6"/>
+            <text class="d-t" x="307" y="340" text-anchor="middle">ADOT</text>
+            <text class="d-s" x="307" y="360" text-anchor="middle">512 MB</text>
+            <line class="d-edge" x1="236" y1="350" x2="268" y2="350" marker-end="url(#f1-flecha)"/>
+            <text class="d-lsm" x="252" y="342" text-anchor="middle">OTLP</text>
+
+            <!-- Servicio Admin -->
+            <rect class="d-svc" x="400" y="250" width="340" height="164" rx="10"/>
+            <text class="d-t" x="416" y="274">Admin</text>
+            <text class="d-s" x="724" y="274" text-anchor="end">2 tareas</text>
+            <rect class="d-task-back" x="426" y="286" width="298" height="112" rx="8"/>
+            <rect class="d-task" x="418" y="294" width="298" height="112" rx="8"/>
+            <rect class="d-box" x="432" y="306" width="164" height="88" rx="6"/>
+            <text class="d-t" x="446" y="330">App · jar</text>
+            <text class="d-s" x="446" y="350">Corretto 25</text>
+            <text class="d-s" x="446" y="368">1536 MB · uid 10001</text>
+            <rect class="d-box" x="630" y="306" width="74" height="88" rx="6"/>
+            <text class="d-t" x="667" y="340" text-anchor="middle">ADOT</text>
+            <text class="d-s" x="667" y="360" text-anchor="middle">512 MB</text>
+            <line class="d-edge" x1="596" y1="350" x2="628" y2="350" marker-end="url(#f1-flecha)"/>
+            <text class="d-lsm" x="612" y="342" text-anchor="middle">OTLP</text>
+
+            <!-- Servicios externos -->
+            <path class="d-edge" d="M800 160 H780 V232 H763" marker-end="url(#f1-flecha)"/>
+            <rect class="d-box" x="800" y="214" width="220" height="46" rx="8"/>
+            <text class="d-t" x="816" y="233">SSM Parameter Store</text>
+            <text class="d-s" x="816" y="251">secretos al arrancar</text>
+            <line class="d-edge" x1="800" y1="248" x2="763" y2="248" marker-end="url(#f1-flecha)"/>
+
+            <rect class="d-box" x="800" y="270" width="220" height="46" rx="8"/>
+            <text class="d-t" x="816" y="289">Keycloak · Microsoft</text>
+            <text class="d-s" x="816" y="307">ingreso OIDC del Admin</text>
+            <line class="d-edge" x1="740" y1="293" x2="798" y2="293" marker-end="url(#f1-flecha)"/>
+
+            <rect class="d-box" x="800" y="326" width="220" height="46" rx="8"/>
+            <text class="d-t" x="816" y="345">SendGrid</text>
+            <text class="d-s" x="816" y="363">correo con el código OTP</text>
+            <line class="d-edge" x1="740" y1="349" x2="798" y2="349" marker-end="url(#f1-flecha)"/>
+
+            <rect class="d-box" x="800" y="382" width="220" height="46" rx="8"/>
+            <text class="d-t" x="816" y="401">X-Ray · CloudWatch</text>
+            <text class="d-s" x="816" y="419">trazas, métricas y logs</text>
+            <line class="d-edge" x1="760" y1="405" x2="798" y2="405" marker-end="url(#f1-flecha)"/>
+
+            <!-- Datos -->
+            <line class="d-edge" x1="300" y1="414" x2="300" y2="468" marker-end="url(#f1-flecha)"/>
+            <text class="d-l" x="308" y="452">caché · ShedLock</text>
+            <line class="d-edge" x1="480" y1="414" x2="480" y2="468" marker-end="url(#f1-flecha)"/>
+            <text class="d-l" x="488" y="452">sesión</text>
+            <line class="d-edge" x1="660" y1="414" x2="660" y2="468" marker-end="url(#f1-flecha)"/>
+            <text class="d-l" x="668" y="452">PutObject</text>
+            <line class="d-edge" x1="120" y1="414" x2="120" y2="578" marker-end="url(#f1-flecha)"/>
+            <text class="d-l" x="128" y="556">JDBC · TLS</text>
+            <line class="d-edge" x1="560" y1="414" x2="560" y2="578" marker-end="url(#f1-flecha)"/>
+            <text class="d-l" x="568" y="556">JDBC · TLS</text>
+
+            <rect class="d-box" x="250" y="470" width="280" height="56" rx="8"/>
+            <text class="d-t" x="266" y="493">ElastiCache Redis</text>
+            <text class="d-s" x="266" y="513">caché · sesión · ShedLock · TLS y AUTH</text>
+
+            <rect class="d-box" x="580" y="470" width="160" height="56" rx="8"/>
+            <text class="d-t" x="596" y="493">S3</text>
+            <text class="d-s" x="596" y="513">imágenes · cargas</text>
+
+            <rect class="d-box" x="20" y="580" width="740" height="64" rx="8"/>
+            <text class="d-t" x="36" y="606">RDS PostgreSQL 18</text>
+            <text class="d-s" x="36" y="627">sch_general · sch_admin · sch_api · TLS verify-full</text>
+            <rect class="d-tag" x="470" y="594" width="274" height="36" rx="6"/>
+            <text class="d-tag-t" x="607" y="617" text-anchor="middle">131 SP → JdbcClient · pendiente</text>
+          </svg>
+        </div>
+        <figcaption>Solo el Admin escribe en S3, ingresa con Microsoft y envía correos; la Api no usa S3, pero arma las URL públicas con las que la web muestra las imágenes del bucket. Cada tarea lleva su colector ADOT al lado. Los logs salen en JSON a stdout y llegan a CloudWatch Logs con el driver <code>awslogs</code>.</figcaption>
+      </figure>
+
+      <h3>Quién entra y cómo</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Quién</th><th>Entra a</th><th>Cómo se identifica</th></tr></thead>
+          <tbody>
+            <tr><td>Web y app de participantes</td><td class="mono">/BimBeneficiosApi/api/**</td><td>Token del participante: JWT firmado y cifrado con AES. La base guarda su huella SHA-256, no el token.</td></tr>
+            <tr><td>Integradores: emisión de tokens, ValidCode y Datalake</td><td class="mono">/auth/** · /validcode/** · /datalake/**</td><td>Usuario Basic con la clave en BCrypt (<code>sch_api</code>), con un rol por ruta.</td></tr>
+            <tr><td>Operadores</td><td class="mono">/BimBeneficiosAdmin</td><td>Usuario y código OTP por correo (por diseño, sin clave), o Microsoft por Keycloak, ligado al <code>sub</code> del primer ingreso.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ============ MÓDULOS ============ -->
+    <section id="modulos">
+      <header>
+        <h2>Las apps por dentro</h2>
+        <div class="prose">
+          <p>Cada app es un Spring Modulith: cada subpaquete directo de <code>api</code> o <code>admin</code> es un módulo. La raíz del paquete es lo único que otros módulos pueden usar; <code>modelo/</code>, <code>dao/</code>, <code>web/</code> y <code>servicio/</code> son internos. <code>ModulosIT</code> hace fallar el build si aparece un ciclo, una dependencia no declarada o un acceso al interior de otro módulo. Cada llamada que entra a un módulo deja su propio tramo en las trazas.</p>
+        </div>
+      </header>
+
+      <figure>
+        <div class="capas">
+          <div class="app">
+            <div class="app-head"><strong>Api</strong><span>10 módulos</span></div>
+            <div class="capa"><span>N6</span><div class="mods"><span class="mod">integracion</span></div></div>
+            <div class="capa"><span>N5</span><div class="mods"><span class="mod">canje</span></div></div>
+            <div class="capa"><span>N4</span><div class="mods"><span class="mod">beneficio</span></div></div>
+            <div class="capa"><span>N3</span><div class="mods"><span class="mod">marca</span></div></div>
+            <div class="capa"><span>N2</span><div class="mods"><span class="mod">autenticacion</span><span class="mod">categoria</span><span class="mod">contenido</span></div></div>
+            <div class="capa"><span>N1</span><div class="mods"><span class="mod">participante</span><span class="mod">ubigeo</span></div></div>
+            <div class="capa"><span>N0</span><div class="mods"><span class="mod base">comun</span></div></div>
+          </div>
+          <div class="app">
+            <div class="app-head"><strong>Admin</strong><span>13 módulos</span></div>
+            <div class="capa"><span>N4</span><div class="mods"><span class="mod">promocion</span></div></div>
+            <div class="capa"><span>N3</span><div class="mods"><span class="mod">beneficio</span><span class="mod">contenido</span></div></div>
+            <div class="capa"><span>N2</span><div class="mods"><span class="mod">catalogo</span><span class="mod">local</span></div></div>
+            <div class="capa"><span>N1</span><div class="mods"><span class="mod">seguridad</span><span class="mod">inicio</span><span class="mod">participante</span><span class="mod">marca</span><span class="mod">categoria</span><span class="mod">ubigeo</span><span class="mod">reporte</span></div></div>
+            <div class="capa"><span>N0</span><div class="mods"><span class="mod base">comun</span></div></div>
+          </div>
+        </div>
+        <figcaption>Cada fila depende solo de módulos de filas más bajas, y <code>comun</code> no depende de ninguno. Las dependencias se declaran en el <code>package-info.java</code> de cada módulo.</figcaption>
+      </figure>
+
+      <details>
+        <summary>Módulos de la Api, con sus endpoints</summary>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Módulo</th><th>Qué tiene</th><th>Endpoints</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">comun</td><td>Formato de errores, respuestas, mensajes, URL de imágenes y del QR, códec de filtros, CORS y cachés</td><td>—</td></tr>
+              <tr><td class="mono">participante</td><td>Participante y nivel, visitas, puntos, eventos, recálculo de niveles</td><td class="mono">GET /api/me, GET /api/points/reference, POST /api/points/movements</td></tr>
+              <tr><td class="mono">autenticacion</td><td>Token (JWT y cifrado), su tabla y su caché, cadenas de seguridad, usuarios Basic</td><td class="mono">POST /auth/token, POST /auth/token/refresh</td></tr>
+              <tr><td class="mono">categoria</td><td>Categorías</td><td class="mono">GET /api/category</td></tr>
+              <tr><td class="mono">ubigeo</td><td>Departamentos para los filtros</td><td>—</td></tr>
+              <tr><td class="mono">marca</td><td>Marcas, locales y sus filtros</td><td class="mono">POST /api/brand, POST /api/brand/facets</td></tr>
+              <tr><td class="mono">beneficio</td><td>Listado, detalle, filtros y destacados</td><td class="mono">POST /api/benefit, POST /api/benefit/facets, GET /api/benefit/featured, GET /api/benefit/{code}</td></tr>
+              <tr><td class="mono">canje</td><td>Canje, cupones, QR, transacciones, consumo y reporte de ValidCode</td><td class="mono">POST /api/benefit/redeem, POST /api/coupon, GET /api/coupon/{code}, GET /api/qr-code/{code}, POST /validcode/exchange, POST /validcode/report/consumos</td></tr>
+              <tr><td class="mono">contenido</td><td>Banners y preguntas frecuentes</td><td class="mono">GET /api/banner, GET /api/faq</td></tr>
+              <tr><td class="mono">integracion</td><td>Datalake: eventos y exportaciones</td><td class="mono">POST /datalake/v1/events, GET /datalake/v1/export/{users,coupons,redemptions}</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+
+      <details>
+        <summary>Módulos del Admin, con sus rutas</summary>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Módulo</th><th>Qué tiene</th><th>Rutas</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">comun</td><td>Controlador base, respuestas JSON, auditoría, validadores, subida de archivos, límite de subida y filas con error de las cargas</td><td>—</td></tr>
+              <tr><td class="mono">seguridad</td><td>Ingreso con OTP o Microsoft, sesión, permisos por URL desde <code>tb_menu</code>, usuarios, roles y menús</td><td class="mono">/login, /autenticar, /otp/**, /oauth2/**, /administracion/usuarios/**, /administracion/roles/**</td></tr>
+              <tr><td class="mono">inicio</td><td>Dashboard, gráfico de visitas y resumen de carga</td><td class="mono">/, /obtenerGraficoVisitas/{fecha}, /viewResumenCarga</td></tr>
+              <tr><td class="mono">participante</td><td>Listado, estado, Excel y recálculo de niveles en segundo plano</td><td class="mono">/participantes/**</td></tr>
+              <tr><td class="mono">catalogo</td><td>Niveles: listado, guardar, estado e imagen</td><td class="mono">/administracion/catalogos/**</td></tr>
+              <tr><td class="mono">marca</td><td>Marcas, con carga y descarga Excel</td><td class="mono">/beneficios/marcas/**</td></tr>
+              <tr><td class="mono">categoria</td><td>Categorías, igual que marcas</td><td class="mono">/beneficios/categorias/**</td></tr>
+              <tr><td class="mono">ubigeo</td><td>Departamentos para los Excel</td><td>—</td></tr>
+              <tr><td class="mono">local</td><td>Locales, con carga y descarga Excel</td><td class="mono">/beneficios/locales/**</td></tr>
+              <tr><td class="mono">beneficio</td><td>Beneficios, cupones reutilizables, precarga manual y automática, carga de imágenes</td><td class="mono">/beneficios/**</td></tr>
+              <tr><td class="mono">contenido</td><td>Banners, pop-ups, eventos y preguntas frecuentes</td><td class="mono">/administracion/banners/**, /administracion/pop-ups/**, /eventos/**, /faq/**</td></tr>
+              <tr><td class="mono">promocion</td><td>Beneficios destacados, sus usuarios y su carga Excel</td><td class="mono">/promociones/**</td></tr>
+              <tr><td class="mono">reporte</td><td>Los seis reportes, en listado y Excel</td><td class="mono">/reportes/**</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+
+      <h3>Lo que comparten</h3>
+      <div class="pares">
+        <div class="bloque">
+          <h4>Libraries</h4>
+          <p class="muted">Capa técnica propia, sin dominio. Un jar cuyos beans se registran solos en las dos apps.</p>
+          <ul>
+            <li><code>dao</code>: <code>DaoBuilder</code> y <code>DaoGenerator</code>, la llamada a los SP (hoy).</li>
+            <li><code>web</code>: <code>Resultado</code>, el JSON que lee el JS del Admin.</li>
+            <li><code>seguridad</code>: <code>Cifrado</code>, AES/CBC de los tokens de la Api.</li>
+            <li><code>excel</code>: reportes, Excel de errores y lectura de cargas fila por fila.</li>
+            <li><code>archivos</code> (S3, AWS SDK v2) y <code>correo</code> (SendGrid).</li>
+            <li><code>configuracion</code>: propiedades <code>bim.*</code>, OpenTelemetry y la revisión que impide arrancar con configuración insegura.</li>
+          </ul>
+        </div>
+        <div class="bloque">
+          <h4>Resources</h4>
+          <p class="muted">Jar de estáticos: solo lo que algo referencia, con las rutas de siempre.</p>
+          <ul>
+            <li>JS y CSS del Admin, con las librerías del front en su última versión (Bootstrap 5.3.8, jQuery 4.0.0, DataTables 3.1.5, Chart.js 4.6.1).</li>
+            <li>El Admin sirve su JS y su CSS desde su propio jar, así cada tarea entrega páginas y scripts de la misma versión.</li>
+            <li>Al bucket solo va <code>public/web</code>: imágenes por defecto, formatos Excel y la plantilla del correo OTP.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="prose">
+        <p>Los modelos están duplicados a propósito: la Api y el Admin tienen cada uno su versión de lo que comparten. Un cambio en algo que usan las dos apps se despliega coordinado.</p>
+        <p>El contrato no cambia. Las suites comparan cada respuesta, listado y Excel con instantáneas tomadas del sistema actual, salvo los cambios decididos durante la migración, que están escritos en el <code>README.md</code>.</p>
+      </div>
+    </section>
+
+    <!-- ============ DATOS ============ -->
+    <section id="datos">
+      <header>
+        <h2>La base de datos</h2>
+        <div class="prose">
+          <p>Una base PostgreSQL 18 en RDS, con tres esquemas. Hoy casi toda la lógica de datos vive en ella, en funciones de PL/pgSQL que los DAO llaman como procedimientos almacenados (SP).</p>
+        </div>
+      </header>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Esquema</th><th class="num">Tablas</th><th>Qué guarda</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">sch_general</td><td class="num">32</td><td>Beneficios, cupones y su consumo, precarga, marcas, locales, categorías, participantes, puntos y niveles, tokens, transacciones, eventos, banners, pop-ups y preguntas frecuentes</td></tr>
+            <tr><td class="mono">sch_admin</td><td class="num">5</td><td>Usuarios, roles y menús del Admin; <code>tb_menu</code> decide los permisos por URL</td></tr>
+            <tr><td class="mono">sch_api</td><td class="num">3</td><td>Usuarios Basic de la Api y sus roles</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="cifras">
+        <div class="cifra"><b>149</b><span>funciones de PL/pgSQL</span><small>84 en <code>sch_admin</code> y 65 en <code>sch_general</code>, contando el pase de la fase 6e.</small></div>
+        <div class="cifra"><b>131</b><span>se llaman desde Java</span><small>42 desde la Api y 92 desde el Admin; 3 las usan las dos apps.</small></div>
+        <div class="cifra"><b>75</b><span>devuelven un refcursor</span><small>Son los listados. Otras 65 devuelven un entero: un código de resultado o un id.</small></div>
+        <div class="cifra"><b>18</b><span>no se llaman desde Java</span><small>12 funciones auxiliares que usan otros SP, la del trigger de la precarga y 5 SP.</small></div>
+      </div>
+
+      <div class="prose">
+        <p><strong>Cómo se llama hoy.</strong> Cada DAO arma la llamada con <code>DaoBuilder</code> (esquema, procedimiento y parámetros) y <code>DaoGenerator</code> la ejecuta: lee el refcursor de un listado o el código que devuelve el SP, y <code>DaoValidation</code> lo traduce al mensaje que ve el usuario. La lectura de los usuarios Basic de la Api ya es SQL directo.</p>
+        <p><strong>Transacciones.</strong> Hikari trabaja con <code>auto-commit=false</code>, como el sistema actual: una escritura fuera de una transacción de Spring no se confirma. Hay <code>@Transactional</code> en 21 servicios de las dos apps. Desde el 12 de noviembre, el vigilante de escrituras de <code>Libraries</code> hace fallar la operación que escribiría fuera de una transacción, en vez de perder la escritura en silencio.</p>
+      </div>
+    </section>
+
+    <!-- ============ MIGRACIÓN ============ -->
+    <section id="migracion">
+      <header>
+        <div class="titulo"><h2>La lógica de la base pasa a Java</h2><span class="chip pend">Pendiente</span></div>
+        <div class="prose">
+          <p>Los SP que hoy se llaman con <code>DaoBuilder</code> pasan a Java: cada DAO escribe su SQL con <code>JdbcClient</code>. Es un trabajo aparte, posterior a la fase 6e. Las piezas de transacciones y de log que reutiliza ya están en <code>Libraries</code> desde el 12 de noviembre, para que ninguna escritura se pierda en silencio al cambiar cómo se llega a la base.</p>
+        </div>
+      </header>
+
+      <figure>
+        <div class="fig-scroll">
+          <svg class="diagram" viewBox="0 0 1040 352" role="img" aria-label="Antes: el servicio llama al DAO, que arma la llamada con DaoBuilder y DaoGenerator, y el SP en PostgreSQL tiene las reglas y el SQL. Después: el servicio abre una transacción por operación, el DAO escribe su SQL con JdbcClient y Libraries vigila escrituras y log; los SP quedan sin uso.">
+            <defs>
+              <marker id="f2-flecha" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0,1 L9,5 L0,9 z" class="d-head"/>
+              </marker>
+            </defs>
+
+            <text class="d-cap" x="20" y="26">HOY</text>
+            <rect class="d-box" x="20" y="38" width="150" height="88" rx="8"/>
+            <text class="d-t" x="34" y="64">Controlador</text>
+            <text class="d-s" x="34" y="84">web/</text>
+
+            <rect class="d-box" x="220" y="38" width="150" height="88" rx="8"/>
+            <text class="d-t" x="234" y="64">Servicio</text>
+            <text class="d-s" x="234" y="84">@Transactional</text>
+            <text class="d-s" x="234" y="102">en 21 servicios</text>
+
+            <rect class="d-old" x="420" y="38" width="150" height="88" rx="8"/>
+            <text class="d-t" x="434" y="64">DAO del módulo</text>
+            <text class="d-s" x="434" y="84">DaoBuilder</text>
+            <text class="d-s" x="434" y="102">+ DaoDefinition</text>
+
+            <rect class="d-old" x="620" y="38" width="150" height="88" rx="8"/>
+            <text class="d-t" x="634" y="64">DaoGenerator</text>
+            <text class="d-s" x="634" y="84">Libraries</text>
+            <text class="d-s" x="634" y="102">valida el código</text>
+
+            <rect class="d-box" x="820" y="38" width="200" height="88" rx="8"/>
+            <text class="d-t" x="836" y="64">PostgreSQL</text>
+            <text class="d-s" x="836" y="84">131 SP en PL/pgSQL</text>
+            <rect class="d-tag" x="834" y="94" width="172" height="24" rx="5"/>
+            <text class="d-tag-t" x="920" y="111" text-anchor="middle">reglas + SQL en el SP</text>
+
+            <line class="d-edge" x1="170" y1="82" x2="218" y2="82" marker-end="url(#f2-flecha)"/>
+            <line class="d-edge" x1="370" y1="82" x2="418" y2="82" marker-end="url(#f2-flecha)"/>
+            <line class="d-edge" x1="570" y1="82" x2="618" y2="82" marker-end="url(#f2-flecha)"/>
+            <line class="d-edge" x1="770" y1="82" x2="818" y2="82" marker-end="url(#f2-flecha)"/>
+            <text class="d-l" x="795" y="148" text-anchor="middle">llama al SP → refcursor o código</text>
+
+            <text class="d-cap" x="20" y="196">DESPUÉS DE LA MIGRACIÓN</text>
+            <rect class="d-box" x="20" y="208" width="150" height="88" rx="8"/>
+            <text class="d-t" x="34" y="234">Controlador</text>
+            <text class="d-s" x="34" y="254">sin cambios</text>
+
+            <rect class="d-new" x="220" y="208" width="150" height="88" rx="8"/>
+            <text class="d-t" x="234" y="234">Servicio</text>
+            <text class="d-s" x="234" y="254">una transacción</text>
+            <text class="d-s" x="234" y="272">por operación</text>
+
+            <rect class="d-new" x="420" y="208" width="150" height="88" rx="8"/>
+            <text class="d-t" x="434" y="234">DAO del módulo</text>
+            <text class="d-s" x="434" y="254">JdbcClient</text>
+            <text class="d-s" x="434" y="272">SQL en Java</text>
+
+            <rect class="d-new" x="620" y="208" width="150" height="88" rx="8"/>
+            <text class="d-t" x="634" y="234">Libraries</text>
+            <text class="d-s" x="634" y="254">vigila escrituras</text>
+            <text class="d-s" x="634" y="272">log sin valores</text>
+
+            <rect class="d-box" x="820" y="208" width="200" height="88" rx="8"/>
+            <text class="d-t" x="836" y="234">PostgreSQL</text>
+            <text class="d-s" x="836" y="254">tablas e índices</text>
+            <text class="d-s" x="836" y="272">los SP quedan sin uso</text>
+
+            <line class="d-edge" x1="170" y1="252" x2="218" y2="252" marker-end="url(#f2-flecha)"/>
+            <line class="d-edge" x1="370" y1="252" x2="418" y2="252" marker-end="url(#f2-flecha)"/>
+            <line class="d-edge" x1="570" y1="252" x2="618" y2="252" marker-end="url(#f2-flecha)"/>
+            <line class="d-edge" x1="770" y1="252" x2="818" y2="252" marker-end="url(#f2-flecha)"/>
+
+            <rect class="d-tag" x="220" y="308" width="350" height="28" rx="6"/>
+            <text class="d-tag-t" x="395" y="327" text-anchor="middle">la lógica de datos pasa a Java</text>
+            <text class="d-l" x="795" y="322" text-anchor="middle">SQL parametrizado</text>
+          </svg>
+        </div>
+        <figcaption>Hoy las reglas y el SQL viven en el SP, y Java solo arma la llamada y traduce el código que vuelve. Después, cada DAO escribe su SQL con <code>JdbcClient</code>, el servicio abre una transacción por operación de negocio y <code>Libraries</code> vigila que ninguna escritura quede fuera de una transacción. Con borde de color, lo que cambia; con borde punteado, lo que queda sin uso.</figcaption>
+      </figure>
+
+      <h3>Orden del trabajo</h3>
+      <ol class="pasos">
+        <li>
+          <div class="paso-cuerpo">
+            <div class="titulo"><strong>Transacciones y log en Libraries</strong><span class="chip ok">Hecho</span></div>
+            <p class="muted">Listo el 12 de noviembre. Ya cuidan las llamadas de <code>DaoGenerator</code> y van a cuidar las de <code>JdbcClient</code>.</p>
+            <ul>
+              <li><strong>Regla:</strong> una operación de negocio es un <code>@Transactional</code> en el método de servicio; las lecturas van en <code>readOnly</code>. Se mantiene <code>auto-commit=false</code>.</li>
+              <li><strong>Vigilante de escrituras:</strong> una llamada que corre fuera de una transacción va dentro de una que solo se deshace, y antes de deshacerla le pregunta a PostgreSQL si escribió (<code>txid_current_if_assigned()</code>). Si escribió, la operación falla con el nombre del SP o de la consulta (<code>BIM_DATOS_ESCRITURA_SIN_TRANSACCION=error</code>, por defecto) o deja un ERROR en el log (<code>registrar</code>). Nunca confirma.</li>
+              <li><strong>Red de la conexión:</strong> un envoltorio del <code>DataSource</code> revisa cada conexión que vuelve al pool con escrituras sin confirmar, aunque no haya pasado por <code>DaoGenerator</code>. Escribe un ERROR y suma a un contador. Va encendido en las pruebas, que fallan si el contador sube (<code>BIM_DATOS_VIGILAR_CONEXIONES</code>).</li>
+              <li><strong>Medición en las pruebas:</strong> cada prueba de la Api y del Admin mide las filas que escribe cada <code>@Repository</code> fuera de un <code>@Transactional</code>, y falla mostrando el camino (DAO ← servicio ← controlador). El primer servicio del camino es el que necesita la transacción. Por eso los DAO migrados siguen siendo <code>@Repository</code>.</li>
+              <li><strong>Escrituras descartadas a propósito:</strong> solo con una marca explícita (<code>descartaEscrituras()</code>), y solo si el sistema actual también descartaba esa escritura. Hoy no hay ningún SP así: si aparece uno, lo que falta es el <code>@Transactional</code>.</li>
+              <li><strong>Log que no filtra datos:</strong> en INFO, una línea por llamada sin valores. En DEBUG, los números, booleanos y fechas se ven, y todo texto sale como <code>******</code> con su largo. Reemplazó a la lista de nombres sensibles, que dejaba pasar un parámetro con un nombre nuevo.</li>
+            </ul>
+          </div>
+        </li>
+        <li>
+          <div class="paso-cuerpo">
+            <div class="titulo"><strong>Los DAO pasan a JdbcClient, módulo por módulo</strong><span class="chip pend">Pendiente</span></div>
+            <ul>
+              <li>Cada módulo reescribe su <code>dao/</code>: las consultas de los listados con su mapeo de filas, y las escrituras con la regla y el código de resultado del SP. Los controladores y el contrato no cambian.</li>
+              <li>Las suites son el oráculo: la de la Api (244 pruebas), la del Admin (729) y las 216 de navegador comparan cada respuesta, listado y Excel con las instantáneas del sistema actual. La vigilancia de escrituras va encendida en todas.</li>
+              <li>Los SP que usan las dos apps se migran en cada una, porque cada app tiene su propio DAO.</li>
+              <li>De cada SP se traduce la versión del último pase que lo redefine (por ejemplo, la de <code>fase-6e.sql</code> para el consumo del cupón), no la de la copia de la base.</li>
+            </ul>
+          </div>
+        </li>
+        <li>
+          <div class="paso-cuerpo">
+            <div class="titulo"><strong>Retiro de lo que queda sin uso</strong><span class="chip open">Por decidir</span></div>
+            <ul>
+              <li><code>DaoBuilder</code>, <code>DaoGenerator</code> y <code>DaoDefinition</code> quedan sin uso cuando migra el último DAO.</li>
+              <li>Los SP siguen en la base mientras algo los use. Cuándo se borran depende de la decisión sobre el corte (abajo).</li>
+            </ul>
+          </div>
+        </li>
+      </ol>
+
+      <h3>Lo que hace hoy el SP y la versión en Java tiene que conservar</h3>
+      <div class="prose">
+        <ul>
+          <li><strong>Los códigos de resultado.</strong> 65 SP devuelven un entero que <code>DaoValidation</code> traduce a un mensaje, por ejemplo <code>-2</code>, «Cupón no existe o ha caducado». Las instantáneas fijan esos textos.</li>
+          <li><strong>El consumo del cupón por ValidCode</strong> bloquea la fila (<code>FOR UPDATE</code>, fase 6e): en una carrera hay un solo consumo, y un cupón reutilizable se rechaza. Lo fija <code>ConsumoConcurrenteIT</code>.</li>
+          <li><strong>La precarga automática</strong> crea o reutiliza al participante técnico <code>Precarga</code> con <code>ON CONFLICT</code>, sin gastar ids de la secuencia. Lo fija <code>ParticipantePrecargaIT</code>.</li>
+          <li><strong>Los eventos del datalake:</strong> reintentar un envío no duplica puntos, porque el SP marca la transacción como repetida.</li>
+          <li><strong>Las fechas</strong> se graban con la hora de Lima (<code>timezone('America/Lima', now())</code>, 35 usos en los SP).</li>
+          <li><strong>Los listados paginados</strong> del Admin vienen en pares <code>_listar</code> y <code>_contar</code>, y los reportes excluyen a <code>Precarga</code>.</li>
+          <li><strong>El trigger</strong> <code>tb_beneficio_precarga_trigger</code> valida cada fila de precarga antes de insertarla.</li>
+        </ul>
+      </div>
+
+      <h3>SP por módulo</h3>
+      <p class="muted" style="max-width:70ch">Cantidad de SP distintos que llama el <code>dao/</code> de cada módulo: es el tamaño de lo que migra cada uno.</p>
+      <div class="barras-par">
+        <div>
+          <div class="app-head"><strong>Api</strong><span>42 SP</span></div>
+          <div class="barra"><code>canje</code><div class="pista"><i style="width:76.5%"></i></div><b>13</b></div>
+          <div class="barra"><code>participante</code><div class="pista"><i style="width:58.8%"></i></div><b>10</b></div>
+          <div class="barra"><code>beneficio</code><div class="pista"><i style="width:29.4%"></i></div><b>5</b></div>
+          <div class="barra"><code>marca</code><div class="pista"><i style="width:23.5%"></i></div><b>4</b></div>
+          <div class="barra"><code>autenticacion</code><div class="pista"><i style="width:17.6%"></i></div><b>3</b></div>
+          <div class="barra"><code>integracion</code><div class="pista"><i style="width:17.6%"></i></div><b>3</b></div>
+          <div class="barra"><code>contenido</code><div class="pista"><i style="width:11.8%"></i></div><b>2</b></div>
+          <div class="barra"><code>categoria</code><div class="pista"><i style="width:5.9%"></i></div><b>1</b></div>
+          <div class="barra"><code>ubigeo</code><div class="pista"><i style="width:5.9%"></i></div><b>1</b></div>
+        </div>
+        <div>
+          <div class="app-head"><strong>Admin</strong><span>92 SP</span></div>
+          <div class="barra"><code>contenido</code><div class="pista"><i style="width:100%"></i></div><b>17</b></div>
+          <div class="barra"><code>beneficio</code><div class="pista"><i style="width:70.6%"></i></div><b>12</b></div>
+          <div class="barra"><code>reporte</code><div class="pista"><i style="width:70.6%"></i></div><b>12</b></div>
+          <div class="barra"><code>seguridad</code><div class="pista"><i style="width:70.6%"></i></div><b>12</b></div>
+          <div class="barra"><code>promocion</code><div class="pista"><i style="width:64.7%"></i></div><b>11</b></div>
+          <div class="barra"><code>categoria</code><div class="pista"><i style="width:35.3%"></i></div><b>6</b></div>
+          <div class="barra"><code>catalogo</code><div class="pista"><i style="width:29.4%"></i></div><b>5</b></div>
+          <div class="barra"><code>marca</code><div class="pista"><i style="width:29.4%"></i></div><b>5</b></div>
+          <div class="barra"><code>participante</code><div class="pista"><i style="width:29.4%"></i></div><b>5</b></div>
+          <div class="barra"><code>local</code><div class="pista"><i style="width:23.5%"></i></div><b>4</b></div>
+          <div class="barra"><code>inicio</code><div class="pista"><i style="width:11.8%"></i></div><b>2</b></div>
+          <div class="barra"><code>ubigeo</code><div class="pista"><i style="width:5.9%"></i></div><b>1</b></div>
+        </div>
+      </div>
+
+      <h3>Por decidir</h3>
+      <ul class="abiertas">
+        <li><span class="chip open">Por decidir</span><span><strong>El orden respecto del corte.</strong> Si la migración entra antes de UAT y del corte, o después, sobre la versión ya en producción.</span></li>
+        <li><span class="chip open">Por decidir</span><span><strong>Cuándo se borran los SP de la base.</strong> El sistema actual los usa mientras exista la vuelta atrás del corte.</span></li>
+        <li><span class="chip open">Por decidir</span><span><strong>El trigger de la precarga y las 12 funciones auxiliares</strong> (<code>fn_generar_codigo…</code>, <code>fn_punto_vigente</code> y otras): si pasan a Java o se quedan como funciones de la base.</span></li>
+        <li><span class="chip open">Por decidir</span><span><strong>Los 5 SP que Java no llama</strong> (<code>sp_beneficio_obtener</code>, <code>sp_obtener_beneficio_cupon</code>, <code>sp_popup_obtener</code>, <code>sp_wishlist_registrar</code> y <code>sp_wishlist_eliminar</code>): si se borran.</span></li>
+      </ul>
+    </section>
+
+    <!-- ============ AWS ============ -->
+    <section id="aws">
+      <header>
+        <h2>Plataforma en AWS</h2>
+        <div class="prose">
+          <p>Las dos imágenes se construyen sobre Amazon Corretto 25 y corren en ECS sobre Fargate. La configuración llega por variables de entorno desde SSM (<code>/motiva/pe/{ambiente}/bim/...</code>); en el repositorio no hay credenciales.</p>
+        </div>
+      </header>
+
+      <dl class="hechos">
+        <div><dt>Tarea</dt><dd>1 vCPU y 2 GB. La app tiene 1536 MB y usa el 75 % para el heap; con una CPU la JVM elige SerialGC y pasa sola a G1 con 2 vCPU y 2 GB. ADOT tiene 512 MB. Ante un <code>OutOfMemoryError</code> la JVM sale y ECS reemplaza la tarea.</dd></div>
+        <div><dt>Contenedor</dt><dd>Usuario sin privilegios (uid 10001), disco raíz de solo lectura con <code>/tmp</code> como volumen de la tarea, sin capacidades de Linux y sin ECS Exec.</dd></div>
+        <div><dt>Réplicas</dt><dd>Dos tareas por app en dos zonas. Un despliegue levanta las nuevas antes de detener las viejas, y si no quedan sanas vuelve a la versión anterior (circuit breaker con rollback).</dd></div>
+        <div><dt>Salud</dt><dd>El ALB mira la liveness (<code>/actuator/health/liveness</code>), no la readiness: con Redis caído, ECS reemplazaría todas las tareas. Gracia de 180 s al arrancar.</dd></div>
+        <div><dt>Apagado</dt><dd>El ALB drena 120 s en el Admin (para que una carga larga termine) y 30 s en la Api. Después Tomcat espera 30 s y las tareas <code>@Async</code> 20 s; <code>stopTimeout</code> de 60 s.</dd></div>
+        <div><dt>ALB y WAF</dt><dd>Solo HTTPS, idle timeout de 120 s y afinidad en el Admin, para que páginas y scripts sean de la misma versión durante un despliegue. La regla de tamaño del WAF (8 KB) va en <code>Count</code> para el Admin y los eventos del datalake.</dd></div>
+        <div><dt>Tarea programada</dt><dd>El recálculo de niveles de la Api corre a las 00:05, hora de Lima, en una sola réplica: un candado de ShedLock en Redis. El Admin recalcula solo a pedido del operador.</dd></div>
+        <div><dt>Observabilidad</dt><dd>Logs JSON con el <code>traceId</code> a CloudWatch Logs. Trazas y métricas por OTLP al ADOT de la tarea, que las manda a X-Ray y a CloudWatch (EMF). Hay un tramo por módulo y por llamada a la base; se muestrea el 100 %.</dd></div>
+      </dl>
+
+      <h3>Redis (ElastiCache)</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Clave</th><th>Qué es</th><th>Vence</th></tr></thead>
+          <tbody>
+            <tr><td class="mono nowrap">bim-api:*</td><td>Caché de la Api: token y nivel del participante</td><td>5 min</td></tr>
+            <tr><td class="mono nowrap">bim-api:shedlock:&lt;candado&gt;</td><td>Candado de una tarea programada</td><td>entre 5 min y 2 h</td></tr>
+            <tr><td class="mono nowrap">bim-admin:session:sessions:&lt;id&gt;</td><td>Sesión del Admin (Spring Session)</td><td>15 min sin usuario; 120 min con usuario</td></tr>
+            <tr><td class="mono nowrap">bim-admin:errores-carga:&lt;id&gt;</td><td>Filas con error de las cargas, para «Descargar errores»</td><td>120 min; el logout la borra</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted" style="max-width:70ch">Todo vence solo, así que la política <code>volatile-lru</code> puede liberar memoria. Con <code>noeviction</code>, un Redis lleno rechaza escrituras y el Admin responde 500.</p>
+    </section>
+
+    <!-- ============ SEGURIDAD ============ -->
+    <section id="seguridad">
+      <header>
+        <h2>Seguridad</h2>
+        <div class="prose"><p>Lo principal de la revisión de seguridad de la fase 6e, por app.</p></div>
+      </header>
+      <div class="tres">
+        <div class="bloque">
+          <h4>Api</h4>
+          <ul>
+            <li>Token JWT con clave de 32 caracteres o más, cifrado con AES; en la base, solo su huella SHA-256.</li>
+            <li>Caché del token de 5 minutos: un participante desactivado deja de entrar en ese plazo.</li>
+            <li>Refresco solo con firma válida y hasta 24 h después del vencimiento.</li>
+            <li>Usuarios Basic con BCrypt y un rol por ruta.</li>
+            <li>Topes: <code>results</code> de 1 a 1000, 10 000 eventos por envío al datalake.</li>
+            <li>CORS solo con los orígenes configurados y sin credenciales; respuestas sin caché y con <code>Referrer-Policy: no-referrer</code>; <code>/actuator</code> fuera de la salud responde 403.</li>
+          </ul>
+        </div>
+        <div class="bloque">
+          <h4>Admin</h4>
+          <ul>
+            <li>Código OTP ligado al usuario, con 5 minutos de vigencia; 5 envíos por usuario y 30 ingresos por IP cada 15 minutos.</li>
+            <li>Sesión nueva al ingresar, en Redis, con lista blanca de clases al leerla; cookie <code>Secure</code>.</li>
+            <li>Permisos por URL desde <code>tb_menu</code>: una ruta sin entrada se niega. Usuario y rol se revisan cada minuto.</li>
+            <li>CSRF en todo POST y CSP con nonce.</li>
+            <li>Sin subidas antes de completar el ingreso; sin SVG; nombres de archivo únicos; Excel de hasta 20 MB.</li>
+            <li>Nadie se modifica a sí mismo. Los logs no llevan datos personales.</li>
+          </ul>
+        </div>
+        <div class="bloque">
+          <h4>Plataforma</h4>
+          <ul>
+            <li>Fuera de local la app no arranca con configuración insegura: Redis sin TLS o sin clave, la base sin <code>sslmode=verify-full</code>, el OTP de prueba o la cookie sin <code>Secure</code>.</li>
+            <li>Imágenes base fijadas por digest, con el bundle de CA de RDS.</li>
+            <li>Secretos solo en SSM, con un rol de ejecución por app.</li>
+            <li><code>PUBLICAR</code> en Jenkins solo desde <code>develop</code>, <code>uat</code> y <code>main</code>, con aprobación en las dos últimas (la espera vence a los 30 minutos).</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ ENTREGA ============ -->
+    <section id="entrega">
+      <header>
+        <h2>Construcción, pruebas y corte</h2>
+        <div class="prose"><p>Jenkins construye y prueba en cada build. El procedimiento del corte está en <code>CORTE.md</code> y la infraestructura en <code>DESPLIEGUE.md</code>, en el repositorio.</p></div>
+      </header>
+
+      <ol class="pasos">
+        <li><div class="paso-cuerpo"><div class="titulo"><strong>Compilar y probar</strong><span class="chip ok">Hecho</span></div><p><code>mvn -B clean verify</code> con JDK 25 y Maven 3.9: unas 1160 pruebas con PostgreSQL 18, Redis y un S3 de pruebas en Testcontainers (unos 10 minutos). Con el parámetro <code>NAVEGADOR</code>, también las 216 de Playwright.</p></div></li>
+        <li><div class="paso-cuerpo"><div class="titulo"><strong>Construir las imágenes</strong><span class="chip ok">Hecho</span></div><p>Una por app, para <code>linux/amd64</code>, con el número de build y el commit como tag.</p></div></li>
+        <li><div class="paso-cuerpo"><div class="titulo"><strong>Publicar</strong><span class="chip ok">Hecho</span></div><p>Con <code>PUBLICAR</code>: las imágenes a ECR y <code>public/web</code> al bucket (sin <code>--delete</code>, porque ahí están las imágenes que suben los operadores).</p></div></li>
+        <li><div class="paso-cuerpo"><div class="titulo"><strong>Desplegar en ECS</strong><span class="chip pend">Pendiente</span></div><p>La etapa se agrega cuando estén las plantillas de la infraestructura (fase 6b).</p></div></li>
+      </ol>
+
+      <h3>Pruebas al 12 de noviembre</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Módulo</th><th class="num">Unitarias</th><th class="num">Integración</th><th class="num">Navegador</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">Libraries</td><td class="num">151</td><td class="num">31</td><td class="num">—</td></tr>
+            <tr><td class="mono">Resources</td><td class="num">8</td><td class="num">—</td><td class="num">—</td></tr>
+            <tr><td class="mono">BimBeneficiosApi</td><td class="num">30</td><td class="num">214</td><td class="num">—</td></tr>
+            <tr><td class="mono">BimBeneficiosAdmin</td><td class="num">110</td><td class="num">619</td><td class="num">216</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted" style="max-width:70ch">Todas pasan, sin fallos.</p>
+
+      <h3>Pases SQL del corte</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Archivo</th><th>Qué hace</th></tr></thead>
+          <tbody>
+            <tr><td class="mono nowrap">pase/fase-4.sql</td><td>Reporte de favoritos sin nombres, precarga automática con el participante <code>Precarga</code> y los listados y reportes que lo excluyen.</td></tr>
+            <tr><td class="mono nowrap">pase/fase-5e.sql</td><td>Claves de los usuarios Basic a BCrypt, con respaldo. Tiene vuelta atrás: <code>vuelta-atras/fase-5e.sql</code>.</td></tr>
+            <tr><td class="mono nowrap">pase/fase-6c.sql</td><td>Un usuario con el rol inactivo no ingresa al Admin.</td></tr>
+            <tr><td class="mono nowrap">pase/fase-6e.sql</td><td>Consumo del cupón con bloqueo de fila y sin reutilizables; columna <code>sub_oidc</code> para el ingreso con Microsoft.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted" style="max-width:70ch">Los cuatro son idempotentes y se corren con <code>psql -1 -v ON_ERROR_STOP=1</code>. En el corte, los participantes y los operadores vuelven a ingresar: las claves de los tokens son nuevas y las sesiones del Admin pasan de la memoria de Tomcat a Redis.</p>
+    </section>
+
+    <!-- ============ PENDIENTES ============ -->
+    <section id="pendientes">
+      <header>
+        <h2>Lo que falta</h2>
+      </header>
+      <div class="pares">
+        <div class="bloque">
+          <div class="titulo" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h4>Lógica de la base a Java</h4><span class="chip pend">Pendiente</span></div>
+          <ul>
+            <li>Los 131 SP a <code>JdbcClient</code>, módulo por módulo, con las suites completas como oráculo.</li>
+            <li>Las cuatro decisiones de la sección <a href="#migracion">De los SP a Java</a>.</li>
+          </ul>
+        </div>
+        <div class="bloque">
+          <div class="titulo" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h4>Fase 6b: datos de AWS</h4><span class="chip pend">Pendiente</span></div>
+          <ul>
+            <li>ElastiCache: TLS, AUTH, modo clúster y política de expulsión.</li>
+            <li>El bucket de S3, sus permisos y el dominio de las URL de imágenes.</li>
+            <li>La ruta pública de la Api, las reglas del WAF, el idle timeout medido y el CIDR de la VPC.</li>
+            <li>Subredes y salida (NAT o endpoints de VPC), grupos de logs y versión de ADOT.</li>
+            <li>Los repositorios de ECR y la etapa de despliegue del <code>Jenkinsfile</code>.</li>
+          </ul>
+        </div>
+        <div class="bloque">
+          <div class="titulo" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h4>Decisiones del corte</h4><span class="chip open">Por decidir</span></div>
+          <ul>
+            <li>Cuándo pasan los servidores de base de datos a PostgreSQL 18. Las pruebas corren en 18 y los servidores de hoy están en 15.12.</li>
+            <li>El bucket de S3 y el correo.</li>
+            <li>La ruta pública de la Api.</li>
+            <li>El modo clúster de ElastiCache.</li>
+          </ul>
+        </div>
+        <div class="bloque">
+          <div class="titulo" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h4>UAT</h4><span class="chip pend">Pendiente</span></div>
+          <ul>
+            <li>El recorrido manual del Admin, con las capturas de antes y después.</li>
+            <li>Con dos tareas por app: la sesión sobrevive al cambio de tarea, el recálculo corre una sola vez y las trazas llegan a X-Ray.</li>
+            <li>La precarga de cupones más grande frente al idle timeout del ALB y el drenaje de 120 s.</li>
+            <li>El heap y las pausas del recolector con la carga real.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ STACK ============ -->
+    <section id="stack">
+      <header><h2>Stack y versiones</h2></header>
+      <dl class="hechos">
+        <div><dt>Plataforma</dt><dd>Java 25 (Amazon Corretto 25), Spring Boot 4.1.2, Spring Modulith 2.1.2, Tomcat embebido</dd></div>
+        <div><dt>Datos</dt><dd>PostgreSQL 18, HikariCP, Spring JDBC (<code>JdbcClient</code> en la migración), Redis 7.4 con Spring Data Redis, Spring Session y ShedLock 7.10.1</dd></div>
+        <div><dt>Seguridad</dt><dd>Spring Security, cliente OAuth2 (Keycloak), java-jwt 4.6.2, BCrypt</dd></div>
+        <div><dt>Web</dt><dd>Spring MVC, Jackson 3, Bean Validation, MapStruct 1.6.3, Thymeleaf con layout dialect</dd></div>
+        <div><dt>Archivos</dt><dd>Apache POI 5.5.1 y excel-streaming-reader 5.3.2, ZXing 3.5.4 (QR), AWS SDK v2 2.57.8 (S3), SendGrid</dd></div>
+        <div><dt>Front del Admin</dt><dd>Bootstrap 5.3.8, jQuery 4.0.0, DataTables 3.1.5, Chart.js 4.6.1, Font Awesome 7.3.1, SweetAlert2</dd></div>
+        <div><dt>Observabilidad</dt><dd>OpenTelemetry (starter de Boot), Micrometer, ADOT, X-Ray, CloudWatch</dd></div>
+        <div><dt>Pruebas</dt><dd>JUnit 5, Testcontainers (PostgreSQL, Redis, S3Mock), Playwright 1.64.0</dd></div>
+        <div><dt>Entrega</dt><dd>Jenkins, Docker con BuildKit, ECR, ECS sobre Fargate</dd></div>
+      </dl>
+    </section>
+
+    <footer class="pie">
+      <p>Hecho a partir del repositorio <code>bim-beneficios</code> (rama <code>main</code>) el 12 de noviembre de 2026: <code>README.md</code>, <code>DESPLIEGUE.md</code>, <code>CORTE.md</code>, la carpeta <code>bd/</code> y el código. Las cifras de SP salen de <code>bd/pruebas.sql</code>, de los pases y de los DAO de cada app.</p>
+    </footer>
+  </main>
+</div>
+
+<script>
+(function () {
+  var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+  if (!('IntersectionObserver' in window) || !links.length) return;
+  var porId = {};
+  links.forEach(function (a) { porId[a.getAttribute('href').slice(1)] = a; });
+  var obs = new IntersectionObserver(function (entradas) {
+    entradas.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      links.forEach(function (l) { l.removeAttribute('aria-current'); });
+      var a = porId[e.target.id];
+      if (a) a.setAttribute('aria-current', 'true');
+    });
+  }, { rootMargin: '-15% 0px -75% 0px' });
+  document.querySelectorAll('main section[id]').forEach(function (s) { obs.observe(s); });
+})();
+</script>
+
+</body></html>

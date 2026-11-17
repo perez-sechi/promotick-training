@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ADRs</title>
+<link rel="stylesheet" href="_estilo.css">
+<style>.estado { display:inline-block; color:#fff; font-size:10px; font-weight:700; border-radius:999px; padding:3px 10px; }</style>
+</head>
+<body>
+<article>
+  <div class="eyebrow">Gobierno · Decisiones de arquitectura</div>
+  <h1>ADRs de la plataforma</h1>
+  <p class="lead">Las 20 decisiones de arquitectura, como archivos versionados en
+  <code>platform-contracts/adrs/</code>. Verde = resuelta, azul = aceptada por diseño,
+  ámbar = pendiente. El detalle completo (contexto, decisión, alternativas,
+  consecuencias) está en cada archivo del repo.</p>
+  <table>
+    <tr><th>ADR</th><th>Título</th><th>Estado</th></tr>
+    <tr><td><strong>ADR-001</strong></td><td>Estrategia multi-tenant en Keycloak</td><td><span class="estado" style="background:#186faf">Aceptada</span></td></tr>
+<tr><td><strong>ADR-002</strong></td><td>Shared database vs database per service</td><td><span class="estado" style="background:#186faf">Aceptada</span></td></tr>
+<tr><td><strong>ADR-003</strong></td><td>Estrategia de caché Redis para catálogo</td><td><span class="estado" style="background:#186faf">Aceptada</span></td></tr>
+<tr><td><strong>ADR-004</strong></td><td>Exposición de APIs externas</td><td><span class="estado" style="background:#2f8132">Resuelta</span></td></tr>
+<tr><td><strong>ADR-005</strong></td><td>Modelo de datos de la Empresa (agrupación de participantes)</td><td><span class="estado" style="background:#2f8132">Resuelta</span></td></tr>
+<tr><td><strong>ADR-006</strong></td><td>Separación Catálogo (producto) vs Programa (tenant/branding)</td><td><span class="estado" style="background:#2f8132">Resuelta</span></td></tr>
+<tr><td><strong>ADR-007</strong></td><td>Destino de la integración ERP de catálogo (hoy muerta)</td><td><span class="estado" style="background:#b45309">Pendiente</span></td></tr>
+<tr><td><strong>ADR-008</strong></td><td>Módulos fuera de alcance (Mundial/Polla/Trivia/Capacitación/Meta/Encuestas/Facturación)</td><td><span class="estado" style="background:#b45309">Pendiente</span></td></tr>
+<tr><td><strong>ADR-009</strong></td><td>Backend de observabilidad</td><td><span class="estado" style="background:#186faf">Parcialmente resuelta — estándar decidido, destino pendiente</span></td></tr>
+<tr><td><strong>ADR-010</strong></td><td>Estrategia estándar de retry/DLQ para consumers Kafka</td><td><span class="estado" style="background:#b45309">Pendiente — con propuesta</span></td></tr>
+<tr><td><strong>ADR-011</strong></td><td>Corte de convivencia monolito+Core para el canje (Fase 3)</td><td><span class="estado" style="background:#b45309">Pendiente</span></td></tr>
+<tr><td><strong>ADR-012</strong></td><td>Operación de la Consola de Programas y autenticación de administradores</td><td><span class="estado" style="background:#2f8132">Resuelta — queda pendiente solo la sub-decisión de dominios</span></td></tr>
+<tr><td><strong>ADR-013</strong></td><td>Mecanismo de mTLS servicio-a-servicio</td><td><span class="estado" style="background:#b45309">Pendiente</span></td></tr>
+<tr><td><strong>ADR-014</strong></td><td>Alcance de la Web SaaS y los Admin por línea de producto</td><td><span class="estado" style="background:#2f8132">Resuelta</span></td></tr>
+<tr><td><strong>ADR-015</strong></td><td>Herramienta de lint y portal de documentación</td><td><span class="estado" style="background:#2f8132">Resuelta</span></td></tr>
+<tr><td><strong>ADR-016</strong></td><td>Tecnología del API Gateway</td><td><span class="estado" style="background:#b45309">Pendiente</span></td></tr>
+<tr><td><strong>ADR-017</strong></td><td>Unidad de personalización — Programa, no catálogo</td><td><span class="estado" style="background:#6b7280">Reemplazada por ADR-018 (mismo día, decisión del usuario)</span></td></tr>
+<tr><td><strong>ADR-018</strong></td><td>El catálogo es el TIER del participante — la personalización vive en el catálogo</td><td><span class="estado" style="background:#2f8132">Resuelta</span></td></tr>
+<tr><td><strong>ADR-019</strong></td><td>El perfil del participante es un esquema dinámico por catálogo — de una definición por tier derivan el formulario web, la validación backend y la plantilla de carga</td><td><span class="estado" style="background:#186faf">Aceptada</span></td></tr>
+<tr><td><strong>ADR-020</strong></td><td>Identidad de los admins externos del tenant — invitación con cuenta local y TOTP obligatorio (organización de Keycloak por Empresa); los internos siguen con Entra ID (ADR-012)</td><td><span class="estado" style="background:#186faf">Aceptada</span></td></tr>
+
+    
+    
+    
+    
+  </table>
+</article>
+</body>
+</html>
