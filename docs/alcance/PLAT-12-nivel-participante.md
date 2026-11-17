@@ -27,8 +27,8 @@ _Lo escribe: Jefe de proyecto · Lo usa: Todos_
   revisión de diseño de la sesión 04 (épica §4).
 
 **Cómo se construye (contract-first, épica §0).** Nada de código hasta completar estos pasos:
-1. **ADR-021** en `contratos/adrs/ADR-021.md`, estado «Pendiente — con propuesta», con el formato de
-   `contratos/adrs/CLAUDE.md` (Contexto, Decisión, Alternativas consideradas, Consecuencias) y una entrada en
+1. **ADR-021** en `adrs/ADR-021.md`, estado «Pendiente — con propuesta», con el formato de
+   `adrs/CLAUDE.md` (Contexto, Decisión, Alternativas consideradas, Consecuencias) y una entrada en
    `adrs/README.md` y en `portal/guias/adrs.html`. Decide dónde vive el nivel (P-E03). Alternativas:
    - **A · core-puntos, tag nuevo `levels`** (propuesta de la IA): el nivel depende de los puntos, y core-puntos es
      «dueño único de saldo, movimientos, acumulación y débito/canje» (core-puntos `info`).
@@ -37,14 +37,14 @@ _Lo escribe: Jefe de proyecto · Lo usa: Todos_
      (ADR-018), se asigna a mano y los catálogos no tienen rango ni orden.
    - **C · participantes-membresias:** el nivel como dato del perfil. En contra: ese Core no conoce los puntos.
 2. **Cambio de contrato** (opción A, cambio compatible: operaciones nuevas en core-puntos v0.1.0, «v0.2» en sus
-   descripciones según `contratos/apis/CLAUDE.md`), revisado con `contratos/.github/PULL_REQUEST_TEMPLATE.md`:
+   descripciones según `apis/CLAUDE.md`), revisado con `.github/PULL_REQUEST_TEMPLATE.md`:
    - `GET /points/level?participantId=` · `getParticipantLevel`, con la forma de `getBalance` (schemas `Level`,
      `ParticipantLevel`).
    - `GET /points/level-changes?participantId=` · `listLevelChanges`, paginado (T-04) (schemas `LevelChange`,
      `LevelChangePage`).
    - Prefijo nuevo `lvl_` en `API-STYLE-GUIDE.md`; `TAG_RULES[("core-puntos", "levels")]` en `gen-gateway-rutas.py`
      (participante *self*, Admins); un ejemplo con nombre por CA (`ca01NivelIntermedio`…); `x-codeSamples`.
-3. Revisión humana de la ADR y del PR; sólo entonces spec, plan y código (`contratos/CLAUDE.md`, «Cambiar un
+3. Revisión humana de la ADR y del PR; sólo entonces spec, plan y código (`CLAUDE.md`, «Cambiar un
    contrato»).
 
 ## 2. Fuera de alcance
@@ -207,11 +207,11 @@ _Lo escribe: Quien los crea · Lo usa: Todos_
 | Documento | Enlace |
 |-----------|--------|
 | Épica | [`PLAT-1-epica.md`](PLAT-1-epica.md) |
-| ADR por escribir | pendiente · `contratos/adrs/ADR-021.md` («Pendiente — con propuesta»; formato en [`adrs/CLAUDE.md`](../../contratos/adrs/CLAUDE.md)) |
-| Contrato | no existe · propuesta: [`core-puntos/v0.1.0/openapi.yaml`](../../contratos/apis/core-puntos/v0.1.0/openapi.yaml), tag nuevo `levels`: `getParticipantLevel`, `listLevelChanges` |
-| Plantilla de PR del contrato | [`PULL_REQUEST_TEMPLATE.md`](../../contratos/.github/PULL_REQUEST_TEMPLATE.md) |
-| ADR que toca | [ADR-018](../../contratos/adrs/ADR-018.md) (catálogo = tier, choca: C-E03); ADR-001 (tenant por `X-UIRequest`) |
-| Guías | [`API-STYLE-GUIDE.md`](../../contratos/API-STYLE-GUIDE.md) (prefijos, errores, paginación); [`gateway-autorizacion.html`](../../contratos/portal/guias/gateway-autorizacion.html) |
+| ADR por escribir | pendiente · `adrs/ADR-021.md` («Pendiente — con propuesta»; formato en [`adrs/CLAUDE.md`](../../adrs/CLAUDE.md)) |
+| Contrato | no existe · propuesta: [`core-puntos/v0.1.0/openapi.yaml`](../../apis/core-puntos/v0.1.0/openapi.yaml), tag nuevo `levels`: `getParticipantLevel`, `listLevelChanges` |
+| Plantilla de PR del contrato | [`PULL_REQUEST_TEMPLATE.md`](../../.github/PULL_REQUEST_TEMPLATE.md) |
+| ADR que toca | [ADR-018](../../adrs/ADR-018.md) (catálogo = tier, choca: C-E03); ADR-001 (tenant por `X-UIRequest`) |
+| Guías | [`API-STYLE-GUIDE.md`](../../API-STYLE-GUIDE.md) (prefijos, errores, paginación); [`gateway-autorizacion.html`](../../portal/guias/gateway-autorizacion.html) |
 | Aplicación de referencia | [`bim-beneficios-arquitectura-v2.html`](../referencia/bim-beneficios-arquitectura-v2.html), «Alcance › El modelo del negocio», «Reglas del negocio › Puntos y niveles» y «› Canje», «Plataforma en AWS › Tarea programada» |
 | Especificación (`spec.md`) | pendiente |
 | Plan técnico (`plan.md`) | pendiente |

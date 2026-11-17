@@ -1,7 +1,7 @@
 # PLAT-15 · Controlar el stock y la frecuencia de canje de un beneficio
 
 Épica: PLAT-1 (claves provisionales, épica P-E10). Core: `core-catalogo`, tag `availability`: `getAvailability`,
-`decrementStock`, `restoreStock`, `updateStock` (`contratos/apis/core-catalogo/v0.1.0/openapi.yaml`).
+`decrementStock`, `restoreStock`, `updateStock` (`apis/core-catalogo/v0.1.0/openapi.yaml`).
 Alcance: `docs/alcance/PLAT-15-stock-frecuencia.md`. Escenarios: `qa/casos/PLAT-15-stock-frecuencia.feature`.
 
 > Como orquestador del canje quiero descontar y devolver el stock de un beneficio validando en la misma operación su
@@ -126,7 +126,7 @@ Cuerpo `StockOperation` = `{quantity, participantId, reference: {type: "ORDER", 
 
 Claims base de `datos-sinteticos.md` con `aud` `core-catalogo`, `iat` = «ahora», `exp` = «ahora» + 60 s, `jti`
 `uir_p15_<n>` distinto en cada petición, `tenantId` `bim`, `programId` `prg_bim`, `catalogId` `cat_bim_main`. El
-`channel` sigue la matriz del Gateway (`contratos/gen-gateway-rutas.py`, guía `gateway-autorizacion.html`):
+`channel` sigue la matriz del Gateway (`gen-gateway-rutas.py`, guía `gateway-autorizacion.html`):
 
 | Operación | `channel` | `participantId` del `X-UIRequest` | `Authorization` (Bearer de prueba, llave generada al arrancar) |
 |---|---|---|---|

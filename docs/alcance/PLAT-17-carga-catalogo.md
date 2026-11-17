@@ -48,7 +48,7 @@ _Lo escribe: Jefe de proyecto · Lo usa: Desarrollo · QA_
 - Subir una imagen suelta (`uploadAsset`): PLAT-14.
 - La autorización por canal y rol (lotes de catálogo: Admin bespoke, Admin SaaS con `OWNER` u `OPERATOR` y la
   Consola para el catálogo inicial; `ANALYST` no escribe): la aplica el Gateway
-  (`contratos/portal/guias/gateway-autorizacion.html`), no este Core.
+  (`portal/guias/gateway-autorizacion.html`), no este Core.
 
 ## 3. Supuestos
 
@@ -100,7 +100,7 @@ campo `file` (`multipart/form-data`). «Problem» = `application/problem+json` c
 
 _Lo escribe: QA · Lo usa: Desarrollo · QA_
 
-**Reglas** (de `contratos/apis/core-catalogo/v0.1.0/openapi.yaml`, salvo que se diga otra cosa):
+**Reglas** (de `apis/core-catalogo/v0.1.0/openapi.yaml`, salvo que se diga otra cosa):
 - `bulkUpsertProducts`: «alta/actualización masiva subiendo el archivo Excel tal cual»; Excel (.xlsx) o CSV de
   «hasta ~10.000 filas / 10 MB» (`BulkFileUpload`), más un `notes` opcional para auditoría; más grande → 413.
   Columnas: `name`, `categoryId`, `brandId`, `points`, `regularPoints`, `stock`, `imageUrl`; `brand` (texto libre)
@@ -190,7 +190,7 @@ _Lo escribe: Cualquiera · Lo usa: Jefe de proyecto_
 | P-05 | `Product` no tiene `sku`: ¿la imagen se nombra sólo por `productId`? ¿Sólo `.png`, o también jpg y webp (`uploadAsset` los admite)? ¿Un SVG dentro del comprimido es un error de ese archivo (la referencia no admite SVG)? ¿La imagen reemplaza `images` o se suma? | Arquitectura | 2026-11-24 | — |
 | P-06 | ¿Un archivo que no es Excel o CSV, o sin las columnas obligatorias, da 400 al subir o un lote `FAILED`? ¿Si fallan todas las filas es `FAILED` o `COMPLETED_WITH_ERRORS`? ¿Qué queda creado si el Core cae a mitad del lote? (S-07) | Arquitectura | 2026-11-24 | — |
 | P-07 | ¿Qué `type` llevan los Problem de cada fila (salvo `asset-not-matched`) y el 413? ¿Repetir con la misma clave y el mismo archivo devuelve 202 o 200 (S-04, T-03)? | Arquitectura | 2026-11-24 | — |
-| P-08 | «La plantilla oficial se publica en el portal», pero no está en `contratos/portal/`: ¿quién la publica y con qué columnas? Faltan `description`, `redemptionLimit` y más de una imagen | Arquitectura | 2026-11-24 | — |
+| P-08 | «La plantilla oficial se publica en el portal», pero no está en `portal/`: ¿quién la publica y con qué columnas? Faltan `description`, `redemptionLimit` y más de una imagen | Arquitectura | 2026-11-24 | — |
 | P-09 | `bulkUpsertProducts` y `createAssetBatch` no declaran 404: ¿qué responden con un catálogo que no existe en el tenant? | Arquitectura | 2026-11-24 | — |
 | P-10 | ¿Hacen falta lotes de marcas y categorías (formatos de la referencia)? Si sí, ADR y cambio de contrato; si no, ¿quedan fuera? | Jefe de proyecto | 2026-11-24 | — |
 | P-11 | ¿La plataforma guarda el archivo cargado como histórico, como la referencia? ¿Quién lo consulta? | Negocio | 2026-11-24 | — |
@@ -206,9 +206,9 @@ _Lo escribe: Quien los crea · Lo usa: Todos_
 | Documento | Enlace |
 |-----------|--------|
 | Épica | [`PLAT-1-epica.md`](PLAT-1-epica.md) (fila PLAT-17; T-01…T-07, C-E13, C-E14) |
-| Contrato | [`core-catalogo/v0.1.0/openapi.yaml`](../../contratos/apis/core-catalogo/v0.1.0/openapi.yaml): `bulkUpsertProducts`, `getBulkProductsStatus`, `createAssetBatch`, `getAssetBatchStatus`; `getCatalog` y `getProduct` (comprobaciones) |
-| ADR | [`ADR-003`](../../contratos/adrs/ADR-003.md) (caché y versión), [`ADR-007`](../../contratos/adrs/ADR-007.md) (integración ERP, pendiente) |
-| Guías | [`API-STYLE-GUIDE.md`](../../contratos/API-STYLE-GUIDE.md) («Cargas masivas»), [`admin-cobertura.html`](../../contratos/portal/guias/admin-cobertura.html), [`gateway-autorizacion.html`](../../contratos/portal/guias/gateway-autorizacion.html) |
+| Contrato | [`core-catalogo/v0.1.0/openapi.yaml`](../../apis/core-catalogo/v0.1.0/openapi.yaml): `bulkUpsertProducts`, `getBulkProductsStatus`, `createAssetBatch`, `getAssetBatchStatus`; `getCatalog` y `getProduct` (comprobaciones) |
+| ADR | [`ADR-003`](../../adrs/ADR-003.md) (caché y versión), [`ADR-007`](../../adrs/ADR-007.md) (integración ERP, pendiente) |
+| Guías | [`API-STYLE-GUIDE.md`](../../API-STYLE-GUIDE.md) («Cargas masivas»), [`admin-cobertura.html`](../../portal/guias/admin-cobertura.html), [`gateway-autorizacion.html`](../../portal/guias/gateway-autorizacion.html) |
 | Aplicación de referencia | [`bim-beneficios-arquitectura-v2.html`](../referencia/bim-beneficios-arquitectura-v2.html#alcance): «El Admin, por área › Cargas en Excel»; [«Seguridad › Admin»](../referencia/bim-beneficios-arquitectura-v2.html#seguridad); [«Plataforma en AWS › Redis»](../referencia/bim-beneficios-arquitectura-v2.html#aws) |
 | Datos sintéticos | [`datos-sinteticos.md`](../../qa/casos/datos-sinteticos.md) |
 | Especificación (`spec.md`) | pendiente |

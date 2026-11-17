@@ -169,10 +169,10 @@ _Lo escribe: Quien los crea · Lo usa: Todos_
 | Documento | Enlace |
 |-----------|--------|
 | Épica | [`PLAT-1-epica.md`](PLAT-1-epica.md) |
-| Contrato interno | [`core-puntos/v0.1.0/openapi.yaml`](../../contratos/apis/core-puntos/v0.1.0/openapi.yaml) · `getBalance` (schema `Balance`) |
-| Contrato externo | [`api-gateway/v0.1.0/openapi.yaml`](../../contratos/apis/api-gateway/v0.1.0/openapi.yaml) · `getExternalBalance` (schema `ExternalBalance`) |
+| Contrato interno | [`core-puntos/v0.1.0/openapi.yaml`](../../apis/core-puntos/v0.1.0/openapi.yaml) · `getBalance` (schema `Balance`) |
+| Contrato externo | [`api-gateway/v0.1.0/openapi.yaml`](../../apis/api-gateway/v0.1.0/openapi.yaml) · `getExternalBalance` (schema `ExternalBalance`) |
 | ADR | ADR-001 (tenant por `X-UIRequest`), ADR-004 (Gateway e identificación por documento), ADR-016 (tecnología del Gateway, pendiente) |
-| Guías | [`API-STYLE-GUIDE.md`](../../contratos/API-STYLE-GUIDE.md) «Errores»; [`gateway-autorizacion.html`](../../contratos/portal/guias/gateway-autorizacion.html) («Saldo y movimientos») |
+| Guías | [`API-STYLE-GUIDE.md`](../../API-STYLE-GUIDE.md) «Errores»; [`gateway-autorizacion.html`](../../portal/guias/gateway-autorizacion.html) («Saldo y movimientos») |
 | Aplicación de referencia | [`bim-beneficios-arquitectura-v2.html`](../referencia/bim-beneficios-arquitectura-v2.html), «Alcance › El recorrido del participante» y «Reglas del negocio › Puntos y niveles» |
 | Especificación (`spec.md`) | pendiente |
 | Plan técnico (`plan.md`) | pendiente |

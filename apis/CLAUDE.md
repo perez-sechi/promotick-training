@@ -1,6 +1,6 @@
 # apis · contratos OpenAPI 3.0.3
 <!-- Capa de carpeta. Entre paréntesis, el fichero u operación de la que sale cada regla. «core-puntos» es
-     apis/core-puntos/v0.1.0/openapi.yaml; los ficheros de contratos/ se citan por su nombre. -->
+     apis/core-puntos/v0.1.0/openapi.yaml; los ficheros de la raíz se citan por su nombre. -->
 ## Estructura
 - Una carpeta por API y versión: `{api}/v0.1.0/openapi.yaml`. Las cinco siguen en 0.1.0 con `x-lifecycle: draft`;
   lo añadido después se marca «v0.2» en descripciones y comentarios, sin cambiar de carpeta. (`info` de cada
@@ -22,7 +22,7 @@
 - Lo que reemplaza del sistema anterior (SP, controlador) va en
   `<details><summary>Nota de migración (monolito)</summary>`, nunca en el texto principal. (core-puntos `getBalance`)
 - Cada CA de una historia que toca el contrato tiene un ejemplo con nombre en la respuesta que lo cumple, para que
-  `../../qa/casos/PLAT-*.md` lo cite y el lint lo valide (`no-invalid-media-type-examples: error`). (propuesta;
+  `../qa/casos/PLAT-*.md` lo cite y el lint lo valide (`no-invalid-media-type-examples: error`). (propuesta;
   `redocly.yaml`)
 ## Schemas
 - Toda propiedad lleva `example`, salvo boolean, enum y binary; nada de `"string"`. (`API-STYLE-GUIDE.md`)

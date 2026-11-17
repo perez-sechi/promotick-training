@@ -1,10 +1,11 @@
 # cores · implementación de los Cores (Spring Boot 4.1 · Java 25)
 <!-- Capa de carpeta. Todavía no hay ningún Core: la carpeta se llena con las historias de arranque (PLAT-2, PLAT-7,
      PLAT-15). Entre paréntesis, de dónde sale cada regla: «backend» es el backend de niveles retirado
-     (`git show d79c2cf:backend/CLAUDE.md`), «contrato» es `../contratos/` y «propuesta» es lo que falta aprobar. -->
+     (`git show d79c2cf:backend/CLAUDE.md`), «contrato» son los contratos de la raíz (`../apis/`,
+     `../docs/contract-testing.md`) y «propuesta» es lo que falta aprobar. -->
 ## Dónde va cada cosa
 - Un proyecto Maven por Core, con el nombre de su contrato y su propio `./mvnw`: `core-programa/`, `core-puntos/`,
-  `core-catalogo/`, `participantes-membresias/`. (propuesta; nombres de `../contratos/apis/`)
+  `core-catalogo/`, `participantes-membresias/`. (propuesta; nombres de `../apis/`)
 - Spring Boot 4.1.2 y Java 25, como el backend de niveles. (decisión del 17/11/2026; `git show d79c2cf:backend/pom.xml`)
 - Paquete raíz `com.promotick.plataforma.<core>`: `programa`, `puntos`, `catalogo`, `participantes`. (propuesta;
   el backend usaba `com.promotick.piloto.niveles`)
@@ -12,13 +13,14 @@
   se crea un Core.
 ## Contract-first
 - La interfaz HTTP y sus modelos se generan desde el contrato con `openapi-generator-maven-plugin` (generador
-  `spring`, sólo interfaces), leyendo `../../contratos/apis/<api>/v0.1.0/openapi.yaml`, y el controlador la
+  `spring`, sólo interfaces), leyendo `../../apis/<api>/v0.1.0/openapi.yaml`, y el controlador la
   implementa: si el contrato cambia y el código no, el build falla. No se crea un endpoint que no esté en el
-  contrato. (contrato `docs/contract-testing.md` «Red 1», escrito para Quarkus; adaptado a Spring: propuesta)
+  contrato. (contrato `../docs/contract-testing.md` «Red 1», escrito para Quarkus; adaptado a Spring: propuesta)
 - Contract test: las pruebas de la API validan cada respuesta contra el schema del contrato (p. ej.
   `swagger-request-validator`). (`contract-testing.md` «Red 2»: propuesta)
-- Si un contract test falla, se corrige el código. El contrato sólo cambia por PR en `../contratos/`, con el
-  checklist de `../contratos/.github/PULL_REQUEST_TEMPLATE.md`. (`contract-testing.md` «Regla de oro»)
+- Si un contract test falla, se corrige el código. El contrato sólo cambia por PR, con el flujo «Cambiar un
+  contrato» de `../CLAUDE.md` y el checklist de `../.github/PULL_REQUEST_TEMPLATE.md`. (`contract-testing.md`
+  «Regla de oro»)
 - Las versiones del plugin y de las librerías las fija el plan; ninguna está comprobada todavía.
 ## Capas (las del backend de niveles)
 - Un paquete por Core con cuatro capas: `api` → `aplicacion` → `dominio` y `persistencia`. (backend)

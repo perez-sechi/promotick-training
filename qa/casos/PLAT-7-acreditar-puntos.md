@@ -4,7 +4,7 @@
 **Alcance:** [`docs/alcance/PLAT-7-acreditar-puntos.md`](../../docs/alcance/PLAT-7-acreditar-puntos.md) ·
 **Escenarios:** [`PLAT-7-acreditar-puntos.feature`](PLAT-7-acreditar-puntos.feature) ·
 **Spec y plan:** [`docs/specs/acreditar-puntos/`](../../docs/specs/acreditar-puntos/spec.md).
-**Operación:** `POST /api/v1/points/accruals` (`createAccrual`, `contratos/apis/core-puntos/v0.1.0/openapi.yaml`).
+**Operación:** `POST /api/v1/points/accruals` (`createAccrual`, `apis/core-puntos/v0.1.0/openapi.yaml`).
 **«Ahora»:** 2026-12-01T10:00:00-05:00 (`2026-12-01T15:00:00Z`, epoch 1796137200), de un `Clock` fijo.
 
 Todas las pruebas: clase con `@Tag("PLAT-7")`, cada test con `@DisplayName("CA-xx · …")`, y las de la API validan
@@ -116,8 +116,8 @@ Firmados en cada prueba con la llave ES256 de prueba, generada al arrancar (`dat
 (U-01): `iss` `https://gateway.promotick.internal`, `aud` `core-puntos`, `iat` 1796137200, `exp` 1796137260 («ahora»
 + 60 s), `jti` `uir_p7_` + un número único por petición, `tenantId` `bim`, `programId` `prg_bim`, `catalogId`
 `cat_bim_main`, `channel` `ADMIN`. El canal por defecto es `ADMIN` porque la matriz del Gateway sólo deja acreditar
-a `ADMIN`, `ADMIN_SAAS` y `API_EXTERNA` (`contratos/gen-gateway-rutas.py` · `TAG_RULES`;
-`contratos/portal/guias/gateway-autorizacion.html`).
+a `ADMIN`, `ADMIN_SAAS` y `API_EXTERNA` (`gen-gateway-rutas.py` · `TAG_RULES`;
+`portal/guias/gateway-autorizacion.html`).
 
 | Id | Cambia respecto a U-01 | Para qué |
 |---|---|---|

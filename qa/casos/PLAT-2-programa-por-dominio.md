@@ -1,7 +1,7 @@
 # PLAT-2 · Resolver el programa al que pertenece un dominio
 
 Épica: PLAT-1 (★ célula 1). Core: `core-programa` · `getProgramByDomain` (`GET /api/v1/domains/{domain}/program`,
-`contratos/apis/core-programa/v0.1.0/openapi.yaml`). Alcance: `docs/alcance/PLAT-2-programa-por-dominio.md`.
+`apis/core-programa/v0.1.0/openapi.yaml`). Alcance: `docs/alcance/PLAT-2-programa-por-dominio.md`.
 Spec y plan: `docs/specs/programa-por-dominio/`. Escenarios: `qa/casos/PLAT-2-programa-por-dominio.feature`.
 
 > Como Gateway de la plataforma quiero saber a qué programa pertenece el dominio por el que entró cada petición

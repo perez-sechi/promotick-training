@@ -39,7 +39,7 @@ _Lo escribe: Jefe de proyecto · Lo usa: Desarrollo · QA_
 - Catálogos (`createCatalog`, `getCatalog`): nacen con el programa (PLAT-3). Branding, módulos, plantillas de
   mailing y fuentes: fuera de la épica (épica §1). Reportes de visitas: PLAT-20.
 - La autorización por canal y rol (el participante sólo lee; `ANALYST` no escribe): la aplica el Gateway
-  (`contratos/portal/guias/gateway-autorizacion.html`, «Matriz de autorización»), no este Core.
+  (`portal/guias/gateway-autorizacion.html`, «Matriz de autorización»), no este Core.
 - **Huecos de la aplicación de referencia** (no hay operación; cada uno empieza por una ADR y un cambio de contrato,
   épica §0 «Contract-first»):
   - Locales de la marca por departamento («El modelo del negocio», Marca, local y categoría): no existen en ningún
@@ -108,7 +108,7 @@ Datos de la sección 7; «ahora» = 2026-12-01T10:00:00-05:00. Salvo que el CA d
 
 _Lo escribe: QA · Lo usa: Desarrollo · QA_
 
-**Reglas** (de `contratos/apis/core-catalogo/v0.1.0/openapi.yaml`, salvo que se diga otra cosa):
+**Reglas** (de `apis/core-catalogo/v0.1.0/openapi.yaml`, salvo que se diga otra cosa):
 - Marcas: maestro del tenant (`/brands`, sin `catalogId`); nombre único dentro del tenant sin distinguir mayúsculas
   (`createBrand`, 422); nunca se borran: `INACTIVE` deja de ofrecerse en los filtros y los productos conservan su
   `brandId` (`changeBrandStatus`). `brand` (texto libre) está deprecado: se usa `brandId`, nulo = sin marca.
@@ -218,9 +218,9 @@ _Lo escribe: Quien los crea · Lo usa: Todos_
 | Documento | Enlace |
 |-----------|--------|
 | Épica | [`PLAT-1-epica.md`](PLAT-1-epica.md) (fila PLAT-14; T-01…T-07, C-E03, C-E07, C-E11, C-E14, C-E16) |
-| Contrato | [`core-catalogo/v0.1.0/openapi.yaml`](../../contratos/apis/core-catalogo/v0.1.0/openapi.yaml): `listBrands`, `createBrand`, `updateBrand`, `changeBrandStatus`, `listCategories`, `createCategory`, `updateCategory`, `changeCategoryStatus`, `listProducts`, `createProduct`, `getProduct`, `updateProduct`, `changeProductStatus`, `listDiscounts`, `createDiscount`, `updateDiscount`, `changeDiscountStatus`, `uploadAsset`; `getCatalog` (versión) |
-| ADR | [`ADR-003`](../../contratos/adrs/ADR-003.md) (caché y versión), [`ADR-006`](../../contratos/adrs/ADR-006.md) (Catálogo frente a Programa), [`ADR-018`](../../contratos/adrs/ADR-018.md) (el catálogo es el tier) |
-| Guías | [`API-STYLE-GUIDE.md`](../../contratos/API-STYLE-GUIDE.md), [`convenciones.html`](../../contratos/portal/guias/convenciones.html), [`gateway-autorizacion.html`](../../contratos/portal/guias/gateway-autorizacion.html) |
+| Contrato | [`core-catalogo/v0.1.0/openapi.yaml`](../../apis/core-catalogo/v0.1.0/openapi.yaml): `listBrands`, `createBrand`, `updateBrand`, `changeBrandStatus`, `listCategories`, `createCategory`, `updateCategory`, `changeCategoryStatus`, `listProducts`, `createProduct`, `getProduct`, `updateProduct`, `changeProductStatus`, `listDiscounts`, `createDiscount`, `updateDiscount`, `changeDiscountStatus`, `uploadAsset`; `getCatalog` (versión) |
+| ADR | [`ADR-003`](../../adrs/ADR-003.md) (caché y versión), [`ADR-006`](../../adrs/ADR-006.md) (Catálogo frente a Programa), [`ADR-018`](../../adrs/ADR-018.md) (el catálogo es el tier) |
+| Guías | [`API-STYLE-GUIDE.md`](../../API-STYLE-GUIDE.md), [`convenciones.html`](../../portal/guias/convenciones.html), [`gateway-autorizacion.html`](../../portal/guias/gateway-autorizacion.html) |
 | Aplicación de referencia | [`bim-beneficios-arquitectura-v2.html`](../referencia/bim-beneficios-arquitectura-v2.html#alcance): «Alcance › El modelo del negocio» (Marca, local y categoría; Beneficio), «Reglas del negocio › Canje», «El Admin, por área › Catálogo y contenido», «Seguridad › Admin» |
 | Datos sintéticos | [`datos-sinteticos.md`](../../qa/casos/datos-sinteticos.md) |
 | Especificación (`spec.md`) | pendiente |

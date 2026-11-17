@@ -2,7 +2,7 @@
 
 **Estado:** borrador, pendiente de revisión. La IA lo propone y una persona lo revisa y aprueba (`base/CLAUDE.md`).
 **Historia:** PLAT-2 (★ célula 1) · **Épica:** PLAT-1 · **Core:** `core-programa` · **Operación:** `getProgramByDomain`.
-**Fuentes, por orden** (`CLAUDE.md`): ADR-001, ADR-004 y el contrato `contratos/apis/core-programa/v0.1.0/openapi.yaml`;
+**Fuentes, por orden** (`CLAUDE.md`): ADR-001, ADR-004 y el contrato `apis/core-programa/v0.1.0/openapi.yaml`;
 el alcance `docs/alcance/PLAT-2-programa-por-dominio.md`; los casos `qa/casos/PLAT-2-programa-por-dominio.md`.
 **Rutas:** `…/programa/` es `cores/core-programa/src/main/java/com/promotick/plataforma/programa/`; «contrato» es el
 `openapi.yaml` de arriba; `…/` en un `type` es `https://apis.promotick.com/problems/`.
@@ -107,7 +107,7 @@ ADR-013 (pendiente), así que el Core comprueba sólo el JWT (S-06, N-01):
 ### 2.6 Contrato
 
 - `openapi-generator-maven-plugin`, generador `spring`, sólo interfaces, desde
-  `../../contratos/apis/core-programa/v0.1.0/openapi.yaml`; sólo el tag `domains` (D-13). Si el contrato cambia y el
+  `../../apis/core-programa/v0.1.0/openapi.yaml`; sólo el tag `domains` (D-13). Si el contrato cambia y el
   controlador no, el build falla (`contract-testing.md` «Red 1», adaptado a Spring).
 - Contract test: cada respuesta de la API se valida contra el contrato con `swagger-request-validator`
   (`contract-testing.md` «Red 2»). El contrato se copia al classpath de pruebas en el build, nunca a mano.

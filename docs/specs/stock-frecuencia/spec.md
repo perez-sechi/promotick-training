@@ -213,6 +213,6 @@ Fuera de esta historia. ADR-003: «El stock del checkout NUNCA se decide contra 
 | 2 | Aprobar o cambiar D-01 a D-11 | Arquitectura |
 | 3 | Confirmar S-01 a S-13 | Arquitectura, Negocio, Desarrollo |
 | 4 | Decidir si C-01 y C-02 entran en la épica (actor de PLAT-13 y PLAT-15; un C-E nuevo para la semántica del stock) | Jefe de proyecto |
-| 5 | PR al contrato si N-01 o N-03 lo necesitan, con `contratos/.github/PULL_REQUEST_TEMPLATE.md` | Arquitectura |
+| 5 | PR al contrato si N-01 o N-03 lo necesitan, con `.github/PULL_REQUEST_TEMPLATE.md` | Arquitectura |
 | 6 | Revisar `qa/casos/PLAT-15-stock-frecuencia.md` y `.feature` | QA |
 | 7 | Definición de hecho (épica P-E09, P-E13) | Jefe de proyecto |

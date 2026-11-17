@@ -8,7 +8,7 @@
 > programa, invitar a sus operadores con un rol y cambiar su rol o su estado** para **que la Empresa administre su
 > programa sin que Promotick cree cuentas a mano y sin perder el rastro de quién tuvo acceso**.
 
-**Fuentes:** `contratos/apis/core-programa/v0.1.0/openapi.yaml` (`createCompany`, `listCompanies`, `getCompany` y tag
+**Fuentes:** `apis/core-programa/v0.1.0/openapi.yaml` (`createCompany`, `listCompanies`, `getCompany` y tag
 `company-users`: `inviteCompanyUser`, `listUserInvitations`, `revokeUserInvitation`, `listCompanyUsers`,
 `updateCompanyUser`), ADR-005, ADR-012, ADR-020, `gateway-autorizacion.html` y la aplicación de referencia («El Admin,
 por área › Ingreso y permisos», «Vista general › Quién entra y cómo», «Seguridad › Admin»). Borrador propuesto por la
@@ -194,9 +194,9 @@ _Lo escribe: Quien los crea · Lo usa: Todos_
 | Documento | Enlace |
 |-----------|--------|
 | Mapa de la épica | [`PLAT-1-epica.md`](PLAT-1-epica.md) |
-| Contrato | [`core-programa/v0.1.0/openapi.yaml`](../../contratos/apis/core-programa/v0.1.0/openapi.yaml): `createCompany`, `listCompanies`, `getCompany`, `inviteCompanyUser`, `listUserInvitations`, `revokeUserInvitation`, `listCompanyUsers`, `updateCompanyUser` |
-| ADR | [ADR-005](../../contratos/adrs/ADR-005.md), [ADR-012](../../contratos/adrs/ADR-012.md), [ADR-020](../../contratos/adrs/ADR-020.md) |
-| Guías | [`gateway-autorizacion.html`](../../contratos/portal/guias/gateway-autorizacion.html), [`gateway-rutas.html`](../../contratos/portal/guias/gateway-rutas.html), [`convenciones.html`](../../contratos/portal/guias/convenciones.html) |
+| Contrato | [`core-programa/v0.1.0/openapi.yaml`](../../apis/core-programa/v0.1.0/openapi.yaml): `createCompany`, `listCompanies`, `getCompany`, `inviteCompanyUser`, `listUserInvitations`, `revokeUserInvitation`, `listCompanyUsers`, `updateCompanyUser` |
+| ADR | [ADR-005](../../adrs/ADR-005.md), [ADR-012](../../adrs/ADR-012.md), [ADR-020](../../adrs/ADR-020.md) |
+| Guías | [`gateway-autorizacion.html`](../../portal/guias/gateway-autorizacion.html), [`gateway-rutas.html`](../../portal/guias/gateway-rutas.html), [`convenciones.html`](../../portal/guias/convenciones.html) |
 | Aplicación de referencia | [`bim-beneficios-arquitectura-v2.html`](../referencia/bim-beneficios-arquitectura-v2.html#alcance) «El Admin, por área › Ingreso y permisos»; [«Vista general › Quién entra y cómo»](../referencia/bim-beneficios-arquitectura-v2.html#vista-general); [«Seguridad › Admin»](../referencia/bim-beneficios-arquitectura-v2.html#seguridad) |
 | Alcance relacionado | [`PLAT-3-alta-programa.md`](PLAT-3-alta-programa.md) |
 | Especificación (`spec.md`) | pendiente |

@@ -80,7 +80,7 @@ Si F4 o F5 empiezan con una P abierta, sus pruebas `@duda` se escriben con la pr
   - lo que pida el código generado (`swagger-annotations` de Jakarta, `jakarta.validation`): **a confirmar** al
     generar;
   - `org.openapitools:openapi-generator-maven-plugin` (versión **a confirmar**): `inputSpec`
-    `${project.basedir}/../../contratos/apis/core-puntos/v0.1.0/openapi.yaml`, `generatorName` `spring`,
+    `${project.basedir}/../../apis/core-puntos/v0.1.0/openapi.yaml`, `generatorName` `spring`,
     `interfaceOnly` `true`, `useTags` `true`, `useBeanValidation` `true`, `openApiNullable` `false`, `useJakartaEe`
     `true`, la opción de Spring Boot 3/4 que tenga la versión (**a confirmar**), `apiPackage`
     `com.promotick.plataforma.puntos.api.generado`, `modelPackage` `com.promotick.plataforma.puntos.api.generado.modelo`.
@@ -90,7 +90,7 @@ Si F4 o F5 empiezan con una P abierta, sus pruebas `@duda` se escriben con la pr
   `promotick.uirequest.emisor=https://gateway.promotick.internal`.
 - `CP/src/test/resources/application.properties`: H2 en memoria, `create-drop` (D-13).
 - `…/test/puntos/soporte/`: `RelojDePrueba` (`Clock` fijo en `2026-12-01T15:00:00Z`) y `ContratoCorePuntos` (el
-  validador sobre `../../contratos/apis/core-puntos/v0.1.0/openapi.yaml`). Los dobles de los puertos llegan con sus
+  validador sobre `../../apis/core-puntos/v0.1.0/openapi.yaml`). Los dobles de los puertos llegan con sus
   puertos: F3 (`ParticipantesSinteticos`, `EventosEnMemoria`) y F4 (`ClavesDePrueba`, `UiRequestDePrueba`).
 
 **Primero (rojo):** `…/test/puntos/ArranqueTest` (`@SpringBootTest`, `@Tag("PLAT-7")`): «el contexto arranca con
@@ -265,7 +265,7 @@ intermitente).
 
 | Qué | Por qué |
 |---|---|
-| `contratos/` | El contrato sólo cambia por PR con su checklist (`contract-testing.md` «Regla de oro»). Si un contract test falla, se corrige el código |
+| `apis/`, `adrs/` | El contrato sólo cambia por PR con su checklist (`contract-testing.md` «Regla de oro»). Si un contract test falla, se corrige el código |
 | `Jenkinsfile`, `ci/`, `build.py`, `src/` | Zonas prohibidas: un push a `main` despliega en DEV002 (`CLAUDE.md`) |
 | `base/` | Sólo por pull request (`base/CLAUDE.md`) |
 | `docs/alcance/PLAT-1-epica.md`, `qa/casos/datos-sinteticos.md`, `cores/CLAUDE.md` | Compartidos por las tres células: un cambio se propone, no se hace desde esta historia |

@@ -7,7 +7,7 @@ Cómo usarla:
    `PLAT-2-programa-por-dominio.md`, `PLAT-7-acreditar-puntos.md` y `PLAT-15-stock-frecuencia.md`.
 3. Si un campo no aplica, escribe «No aplica» y por qué; no lo borres.
 4. Nunca datos reales de clientes ni credenciales: sólo datos sintéticos (`qa/casos/datos-sinteticos.md`).
-5. Cada regla sale de una ADR, un contrato (`contratos/`), la épica o la aplicación de referencia, y lo dice.
+5. Cada regla sale de una ADR, un contrato (`apis/`), la épica o la aplicación de referencia, y lo dice.
    Si no sale de ningún sitio, es un supuesto o una pregunta.
 6. Antes de pasarla a desarrollo, revísala con la skill `/alcance`.
 
@@ -127,8 +127,8 @@ _Lo escribe: Quien los crea · Lo usa: Todos_
 | Documento | Enlace |
 |-----------|--------|
 | Épica | [`PLAT-1-epica.md`](PLAT-1-epica.md) |
-| Contrato | `contratos/apis/<api>/v0.1.0/openapi.yaml` · `<operationId>` |
-| ADR | `contratos/adrs/ADR-0xx.md` |
+| Contrato | `apis/<api>/v0.1.0/openapi.yaml` · `<operationId>` |
+| ADR | `adrs/ADR-0xx.md` |
 | Aplicación de referencia | `docs/referencia/bim-beneficios-arquitectura-v2.html` · «<sección>» |
 | Especificación y plan | pendiente · `docs/specs/<modulo>/spec.md`, `plan.md` |
 | Escenarios Gherkin | pendiente · `qa/casos/<CLAVE>-<titulo-corto>.feature` |

@@ -184,7 +184,7 @@ _Lo escribe: Cualquiera · Lo usa: Jefe de proyecto_
 | P-06 | ¿Qué estados dan `participant-disabled`: `BLOCKED`, `PENDING_ACTIVATION`, el canje bloqueado (`redemptionEnabled` false, `changeRedemptionStatus`)? ¿Cómo los conoce core-puntos? | Negocio | 2026-11-24 | — |
 | P-07 | Si fallan varias reglas a la vez (deshabilitado y sin saldo), ¿qué `type` se devuelve? Bim responde el primero de su orden | Negocio | 2026-11-24 | — |
 | P-08 | ¿Qué `type` llevan el 409 «ya revertido» y el 422 «no reversible»? `reverseRedemption` no documenta 400: ¿qué responde sin `reason`? | Arquitectura | 2026-11-24 | — |
-| P-09 | ¿Qué lleva el mensaje `points.redeemed.v1`? No hay contrato de eventos en `contratos/` | Arquitectura | 2026-11-24 | — |
+| P-09 | ¿Qué lleva el mensaje `points.redeemed.v1`? No hay contrato de eventos en `apis/` | Arquitectura | 2026-11-24 | — |
 
 Además, las de la épica que le tocan: **P-E04** (¿el canje de un beneficio de Bim gasta puntos? Si no, `points` ≥ 1
 lo impide), P-E05 (quién traduce los errores de Bim, C-E06), P-E08 (dueño del cupón), P-E09 y P-E11.
@@ -196,10 +196,10 @@ _Lo escribe: Quien los crea · Lo usa: Todos_
 | Documento | Enlace |
 |-----------|--------|
 | Épica | [`PLAT-1-epica.md`](PLAT-1-epica.md) |
-| Contrato | [`core-puntos/v0.1.0/openapi.yaml`](../../contratos/apis/core-puntos/v0.1.0/openapi.yaml) · `createRedemption`, `getRedemption`, `listRedemptions`, `reverseRedemption`, `getRedemptionItems` (schemas `RedemptionRequest`, `Redemption`, `AppliedDiscount`, `ReversalRequest`, `RedemptionItem`) |
-| Contrato relacionado | [`core-catalogo/v0.1.0/openapi.yaml`](../../contratos/apis/core-catalogo/v0.1.0/openapi.yaml) · `decrementStock`, `restoreStock` (PLAT-15) |
+| Contrato | [`core-puntos/v0.1.0/openapi.yaml`](../../apis/core-puntos/v0.1.0/openapi.yaml) · `createRedemption`, `getRedemption`, `listRedemptions`, `reverseRedemption`, `getRedemptionItems` (schemas `RedemptionRequest`, `Redemption`, `AppliedDiscount`, `ReversalRequest`, `RedemptionItem`) |
+| Contrato relacionado | [`core-catalogo/v0.1.0/openapi.yaml`](../../apis/core-catalogo/v0.1.0/openapi.yaml) · `decrementStock`, `restoreStock` (PLAT-15) |
 | ADR | ADR-001 (tenant por `X-UIRequest`), ADR-011 (convivencia del canje con el monolito, pendiente); ADR-021 y ADR-022 por escribir (PLAT-12, PLAT-18) |
-| Guías | [`API-STYLE-GUIDE.md`](../../contratos/API-STYLE-GUIDE.md) «Errores» e «Idempotencia»; [`gateway-autorizacion.html`](../../contratos/portal/guias/gateway-autorizacion.html) («Registrar canje», «Revertir canje», «Operaciones que el Gateway NUNCA expone») |
+| Guías | [`API-STYLE-GUIDE.md`](../../API-STYLE-GUIDE.md) «Errores» e «Idempotencia»; [`gateway-autorizacion.html`](../../portal/guias/gateway-autorizacion.html) («Registrar canje», «Revertir canje», «Operaciones que el Gateway NUNCA expone») |
 | Aplicación de referencia | [`bim-beneficios-arquitectura-v2.html`](../referencia/bim-beneficios-arquitectura-v2.html), «Reglas del negocio › Canje» y «El modelo del negocio» (Beneficio, Cupón) |
 | Especificación (`spec.md`) | pendiente |
 | Plan técnico (`plan.md`) | pendiente |

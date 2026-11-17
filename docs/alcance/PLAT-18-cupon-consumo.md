@@ -10,7 +10,7 @@
 
 **Sin contrato.** Ningún Core tiene el cupón del canje ni su consumo, y «cupón» ya es el código de descuento del
 checkout (`Discount.code`, C-E16). Primero **ADR-022** («Pendiente — con propuesta»: qué Core es dueño, P-E08) y un
-**contrato nuevo** revisado con `contratos/.github/PULL_REQUEST_TEMPLATE.md`; después, el código (épica §0). Todos los
+**contrato nuevo** revisado con `.github/PULL_REQUEST_TEMPLATE.md`; después, el código (épica §0). Todos los
 CA son **(c)**: dependen de ese contrato; códigos y estados son **propuestos**. Las reglas salen de Bim. Borrador de
 la IA: lo revisa y aprueba una persona.
 
@@ -203,10 +203,10 @@ _Lo escribe: Quien los crea · Lo usa: Todos_
 | Documento | Enlace |
 |-----------|--------|
 | Épica | [`PLAT-1-epica.md`](PLAT-1-epica.md) (§4, fila PLAT-18; §5, C-E06, C-E16, C-E17; §6, P-E08) |
-| ADR por escribir | pendiente · `contratos/adrs/ADR-022.md` («Pendiente — con propuesta»: dueño del cupón y del consumo) |
-| Contrato | pendiente · `contratos/apis/<Core de ADR-022>/…/openapi.yaml` y la operación externa en [`api-gateway`](../../contratos/apis/api-gateway/v0.1.0/openapi.yaml); PR con [`PULL_REQUEST_TEMPLATE.md`](../../contratos/.github/PULL_REQUEST_TEMPLATE.md), incluido `gen-gateway-rutas.py` si cambia la autorización |
-| Contratos relacionados | [`core-puntos`](../../contratos/apis/core-puntos/v0.1.0/openapi.yaml) `createRedemption`, `AppliedDiscount`; [`core-catalogo`](../../contratos/apis/core-catalogo/v0.1.0/openapi.yaml) `Discount.code`, tag `brands` |
-| ADR | [ADR-004](../../contratos/adrs/ADR-004.md) (Gateway y scopes), [ADR-016](../../contratos/adrs/ADR-016.md) (tecnología del Gateway, pendiente) |
+| ADR por escribir | pendiente · `adrs/ADR-022.md` («Pendiente — con propuesta»: dueño del cupón y del consumo) |
+| Contrato | pendiente · `apis/<Core de ADR-022>/…/openapi.yaml` y la operación externa en [`api-gateway`](../../apis/api-gateway/v0.1.0/openapi.yaml); PR con [`PULL_REQUEST_TEMPLATE.md`](../../.github/PULL_REQUEST_TEMPLATE.md), incluido `gen-gateway-rutas.py` si cambia la autorización |
+| Contratos relacionados | [`core-puntos`](../../apis/core-puntos/v0.1.0/openapi.yaml) `createRedemption`, `AppliedDiscount`; [`core-catalogo`](../../apis/core-catalogo/v0.1.0/openapi.yaml) `Discount.code`, tag `brands` |
+| ADR | [ADR-004](../../adrs/ADR-004.md) (Gateway y scopes), [ADR-016](../../adrs/ADR-016.md) (tecnología del Gateway, pendiente) |
 | Aplicación de referencia | [`bim-beneficios-arquitectura-v2.html`](../referencia/bim-beneficios-arquitectura-v2.html) «Alcance › El modelo del negocio», «Reglas del negocio › Canje, Consumo, Cupones y códigos», «Contratos de integración» (`POST /validcode/exchange`), «De los SP a Java › Lo que hace hoy el SP…» |
 | Especificación (`spec.md`) y plan (`plan.md`) | pendiente · `docs/specs/<módulo de ADR-022>/` |
 | Escenarios Gherkin (`.feature`) | pendiente · `qa/casos/PLAT-18-cupon-consumo.feature` |

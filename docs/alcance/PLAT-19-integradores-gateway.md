@@ -8,7 +8,7 @@
 > puntos y ejecutar canjes en el programa al que está vinculado mi client, identificando al participante por su
 > documento**, para **integrar mis sistemas sin entrar a la red privada y sin poder tocar otro programa**.
 
-**Contrato:** `contratos/apis/api-gateway/v0.1.0/openapi.yaml`, sus seis operaciones (tags `points` y `catalog`).
+**Contrato:** `apis/api-gateway/v0.1.0/openapi.yaml`, sus seis operaciones (tags `points` y `catalog`).
 Decisiones: ADR-004 (Gateway como única superficie pública), ADR-001 (un client por integración) y dos pendientes que
 bloquean la implementación, no la especificación: ADR-016 (tecnología del Gateway) y ADR-013 (mTLS hacia los Cores).
 Borrador de la IA: lo revisa y aprueba una persona.
@@ -198,9 +198,9 @@ _Lo escribe: Quien los crea · Lo usa: Todos_
 | Documento | Enlace |
 |-----------|--------|
 | Épica | [`PLAT-1-epica.md`](PLAT-1-epica.md) (§4, fila PLAT-19; §5, C-E09) |
-| Contrato | [`api-gateway/v0.1.0/openapi.yaml`](../../contratos/apis/api-gateway/v0.1.0/openapi.yaml): `getExternalBalance`, `listExternalMovements`, `createExternalAccrual`, `createExternalRedemption`, `listExternalProducts`, `getExternalProduct` |
-| Guías | [`gateway-autorizacion.html`](../../contratos/portal/guias/gateway-autorizacion.html) (matriz), [`uirequest.html`](../../contratos/portal/guias/uirequest.html) |
-| ADR | [ADR-001](../../contratos/adrs/ADR-001.md), [ADR-004](../../contratos/adrs/ADR-004.md), [ADR-013](../../contratos/adrs/ADR-013.md) (pendiente), [ADR-016](../../contratos/adrs/ADR-016.md) (pendiente) |
+| Contrato | [`api-gateway/v0.1.0/openapi.yaml`](../../apis/api-gateway/v0.1.0/openapi.yaml): `getExternalBalance`, `listExternalMovements`, `createExternalAccrual`, `createExternalRedemption`, `listExternalProducts`, `getExternalProduct` |
+| Guías | [`gateway-autorizacion.html`](../../portal/guias/gateway-autorizacion.html) (matriz), [`uirequest.html`](../../portal/guias/uirequest.html) |
+| ADR | [ADR-001](../../adrs/ADR-001.md), [ADR-004](../../adrs/ADR-004.md), [ADR-013](../../adrs/ADR-013.md) (pendiente), [ADR-016](../../adrs/ADR-016.md) (pendiente) |
 | Aplicación de referencia | [`bim-beneficios-arquitectura-v2.html`](../referencia/bim-beneficios-arquitectura-v2.html) «Alcance › Contratos de integración», «Vista general › Quién entra y cómo», «Seguridad › Api» |
 | Especificación (`spec.md`) y plan (`plan.md`) | pendiente · `docs/specs/api-gateway/` |
 | Escenarios Gherkin (`.feature`) | pendiente · `qa/casos/PLAT-19-integradores-gateway.feature` |

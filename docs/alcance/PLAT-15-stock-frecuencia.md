@@ -10,7 +10,7 @@
 
 Clave provisional (épica P-E10). Core: `core-catalogo`, tag `availability`. Además, la aplicación cliente consulta la
 disponibilidad y el operador fija el stock. Quién llama a cada operación sale de la matriz del Gateway
-(`contratos/gen-gateway-rutas.py`, `TAG_RULES` y `OP_OVERRIDES`; `contratos/portal/guias/gateway-autorizacion.html`):
+(`gen-gateway-rutas.py`, `TAG_RULES` y `OP_OVERRIDES`; `portal/guias/gateway-autorizacion.html`):
 
 | Operación | Quién la llama | Cómo llega | `channel` del `X-UIRequest` |
 |-----------|----------------|------------|-----------------------------|
@@ -111,7 +111,7 @@ esos datos. Todo error es `application/problem+json` con `correlationId` (épica
 
 _Lo escribe: QA · Lo usa: Desarrollo · QA_
 
-**Reglas** (de `contratos/apis/core-catalogo/v0.1.0/openapi.yaml`, tag `availability`, salvo donde se dice):
+**Reglas** (de `apis/core-catalogo/v0.1.0/openapi.yaml`, tag `availability`, salvo donde se dice):
 - `decrementStock` descuenta de forma atómica y valida en una sola operación (a) que hay stock suficiente y (b) que el
   participante no excede la frecuencia; si no, 422 `out-of-stock` o `redemption-frequency-exceeded`.
 - `quantity` ≥ 1 (`StockOperation`); en `updateStock`, `stock` ≥ 0 y `reason` obligatorio («auditoría»).
@@ -207,9 +207,9 @@ _Lo escribe: Quien los crea · Lo usa: Todos_
 | Documento | Enlace |
 |-----------|--------|
 | Épica | [`PLAT-1-epica.md`](PLAT-1-epica.md) |
-| Contrato | `contratos/apis/core-catalogo/v0.1.0/openapi.yaml` · `getAvailability`, `decrementStock`, `restoreStock`, `updateStock` |
-| Matriz del Gateway | `contratos/gen-gateway-rutas.py` · `contratos/portal/guias/gateway-autorizacion.html` |
-| ADR | `contratos/adrs/ADR-003.md` (caché), `contratos/adrs/ADR-002.md` (base compartida) |
+| Contrato | `apis/core-catalogo/v0.1.0/openapi.yaml` · `getAvailability`, `decrementStock`, `restoreStock`, `updateStock` |
+| Matriz del Gateway | `gen-gateway-rutas.py` · `portal/guias/gateway-autorizacion.html` |
+| ADR | `adrs/ADR-003.md` (caché), `adrs/ADR-002.md` (base compartida) |
 | Aplicación de referencia | `docs/referencia/bim-beneficios-arquitectura-v2.html` · «Reglas del negocio › Canje» |
 | Especificación y plan | [`docs/specs/stock-frecuencia/spec.md`](../specs/stock-frecuencia/spec.md), [`plan.md`](../specs/stock-frecuencia/plan.md) |
 | Escenarios Gherkin | [`qa/casos/PLAT-15-stock-frecuencia.feature`](../../qa/casos/PLAT-15-stock-frecuencia.feature) |

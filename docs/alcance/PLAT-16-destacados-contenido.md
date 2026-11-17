@@ -48,7 +48,7 @@ _Lo escribe: Jefe de proyecto · Lo usa: Desarrollo · QA_
 - Branding, módulos y plantillas de mailing: fuera de la épica (épica §1). Términos y condiciones (`terms`, tag
   `content`): la épica deja fuera su aceptación y ninguna historia cubre su publicación.
 - La autorización por canal y rol (el participante sólo lee contenido; `ANALYST` no escribe): la aplica el Gateway
-  (`contratos/portal/guias/gateway-autorizacion.html`), no este Core.
+  (`portal/guias/gateway-autorizacion.html`), no este Core.
 
 ## 3. Supuestos
 
@@ -101,7 +101,7 @@ Datos de la sección 7; «ahora» = 2026-12-01T10:00:00-05:00. Salvo que el CA d
 
 _Lo escribe: QA · Lo usa: Desarrollo · QA_
 
-**Reglas** (de `contratos/apis/core-catalogo/v0.1.0/openapi.yaml`, salvo que se diga otra cosa):
+**Reglas** (de `apis/core-catalogo/v0.1.0/openapi.yaml`, salvo que se diga otra cosa):
 - Banners, pop-ups y FAQs viven en el catálogo (tier), no en el programa (ADR-018, que en esto reemplaza el reparto
   de ADR-006). La lectura del catálogo se cachea por versión (ADR-003).
 - Destacados: lista ordenada de productos «en orden de exhibición»; marcar es idempotente (201 la primera vez, 200
@@ -206,10 +206,10 @@ _Lo escribe: Quien los crea · Lo usa: Todos_
 | Documento | Enlace |
 |-----------|--------|
 | Épica | [`PLAT-1-epica.md`](PLAT-1-epica.md) (fila PLAT-16; T-01…T-07, C-E07, C-E11, C-E15, C-E16) |
-| Contrato | [`core-catalogo/v0.1.0/openapi.yaml`](../../contratos/apis/core-catalogo/v0.1.0/openapi.yaml): `listFeaturedProducts`, `addFeaturedProduct`, `removeFeaturedProduct`, `listBanners`, `createBanner`, `updateBanner`, `changeBannerStatus`, `listFaqs`, `createFaq`, `updateFaq`, `deleteFaq`; `getCatalog` (versión) |
-| Contrato de segmentos | [`participantes-membresias/v0.1.0/openapi.yaml`](../../contratos/apis/participantes-membresias/v0.1.0/openapi.yaml): `createSegment`, `changeSegmentStatus`, `listSegmentMembers` (sólo referencia) |
-| ADR | [`ADR-003`](../../contratos/adrs/ADR-003.md) (caché y versión), [`ADR-006`](../../contratos/adrs/ADR-006.md), [`ADR-018`](../../contratos/adrs/ADR-018.md) (la personalización vive en el catálogo) |
-| Guías | [`API-STYLE-GUIDE.md`](../../contratos/API-STYLE-GUIDE.md), [`gateway-autorizacion.html`](../../contratos/portal/guias/gateway-autorizacion.html), [`admin-cobertura.html`](../../contratos/portal/guias/admin-cobertura.html) |
+| Contrato | [`core-catalogo/v0.1.0/openapi.yaml`](../../apis/core-catalogo/v0.1.0/openapi.yaml): `listFeaturedProducts`, `addFeaturedProduct`, `removeFeaturedProduct`, `listBanners`, `createBanner`, `updateBanner`, `changeBannerStatus`, `listFaqs`, `createFaq`, `updateFaq`, `deleteFaq`; `getCatalog` (versión) |
+| Contrato de segmentos | [`participantes-membresias/v0.1.0/openapi.yaml`](../../apis/participantes-membresias/v0.1.0/openapi.yaml): `createSegment`, `changeSegmentStatus`, `listSegmentMembers` (sólo referencia) |
+| ADR | [`ADR-003`](../../adrs/ADR-003.md) (caché y versión), [`ADR-006`](../../adrs/ADR-006.md), [`ADR-018`](../../adrs/ADR-018.md) (la personalización vive en el catálogo) |
+| Guías | [`API-STYLE-GUIDE.md`](../../API-STYLE-GUIDE.md), [`gateway-autorizacion.html`](../../portal/guias/gateway-autorizacion.html), [`admin-cobertura.html`](../../portal/guias/admin-cobertura.html) |
 | Aplicación de referencia | [`bim-beneficios-arquitectura-v2.html`](../referencia/bim-beneficios-arquitectura-v2.html#alcance): «Alcance › El modelo del negocio» (Destacado, Contenido), «Reglas del negocio › Canje», «El Admin, por área › Catálogo y contenido» y «› Cargas en Excel»; [«Las apps por dentro»](../referencia/bim-beneficios-arquitectura-v2.html#modulos) (módulos `contenido` y `promocion`) |
 | Datos sintéticos | [`datos-sinteticos.md`](../../qa/casos/datos-sinteticos.md) |
 | Especificación (`spec.md`) | pendiente |
