@@ -1,8 +1,9 @@
-# Repositorio con tres proyectos: backend/ (Quarkus · Maven), frontend/
-# (Angular · npm) y e2e/ (Playwright · npm). Sus .gitignore propios siguen
-# aplicando; aquí va lo común a todo el repositorio.
+# Repositorio con los contratos de la plataforma (contratos/) y un proyecto
+# Maven por Core (cores/<api>/). Los .gitignore propios de cada carpeta
+# (p. ej. contratos/.gitignore, con lo que genera el portal) siguen aplicando;
+# aquí va lo común a todo el repositorio.
 
-# --- Backend: Maven / Quarkus ---------------------------------------------
+# --- Cores: Maven ----------------------------------------------------------
 target/
 .quarkus/
 pom.xml.tag

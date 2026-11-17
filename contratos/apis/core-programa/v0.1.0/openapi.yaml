@@ -1,0 +1,1690 @@
+openapi: 3.0.3
+
+info:
+  title: Core de Programa
+  version: 0.1.0
+  description: |
+    API interna del Core de Programa — dueño único del **registro de
+    programas/tenants**: branding (logo, tipografía, paleta de colores),
+    dominio/subdominio, catálogo(s) asociado(s) y feature-flags de módulos
+    habilitados.
+
+    **Aquí se registran los programas.** El alta llega desde:
+    - la **Consola de Programas** (línea SaaS: un comercial da de alta una
+      empresa nueva en autoservicio), o
+    - el onboarding manual de un **cliente personalizado** (Promotick configura
+      el tenant una vez, y la instancia dedicada de ese cliente lo consume).
+
+    Ambos casos crean el mismo tipo de registro — el Core no distingue entre
+    "empresa del SaaS" y "cliente personalizado" (documento de arquitectura,
+    sección 10): para el registro de tenants ambos son un `programId` con su
+    `BrandingTheme`.
+
+    **Provisión asíncrona:** el alta (`POST /programs`) persiste el programa y
+    publica `program.provisioned.v1` en Kafka; el Provisioning Consumer crea el
+    client/group en Keycloak, configura el dominio y precalienta Redis — sin
+    bloquear la respuesta a la Consola. El campo `provisioningStatus` refleja
+    ese avance.
+
+    **Este Core es además la fuente de verdad del `UIRequest`:** el Gateway
+    resuelve `dominio → programa` contra `GET /domains/{domain}/program` antes de
+    reenviar cualquier request de cualquier otra API.
+
+    **Exposición de red:** API INTERNA (VPC privada, mTLS) — solo alcanzable
+    a través del API Gateway.
+
+    **Header `X-UIRequest`:** las operaciones tenant-scoped que la web del
+    programa consume en runtime (`getProgram`, `listBanners`, `listFaqs`,
+    `listTerms`) exigen el contexto de tenant/participante firmado por el
+    Gateway (`X-UIRequest`). Quedan **exentas por diseño**:
+    `GET /domains/{domain}/program`, porque es el paso PREVIO con el que el
+    Gateway construye el `UIRequest`, y las operaciones de la Consola de
+    Programas con scope de plataforma (altas, ediciones, cambios de estado y
+    listado de programas), que no actúan en nombre de un participante.
+
+    **Admins externos del tenant (ADR-020):** este Core también expone la
+    gestión de los usuarios administradores de la Empresa cliente (tag
+    `company-users`): invitación por correo, roles (`OWNER`/`OPERATOR`/`ANALYST`)
+    y estado. Internamente orquesta el admin API de Keycloak — una organización
+    de Keycloak por Empresa — de modo que ninguna app habla con Keycloak
+    directamente. Los ejecutivos internos de Promotick NO pasan por aquí: ellos
+    entran con Microsoft Entra ID (ADR-012), que sigue vigente sin cambios.
+
+    **Contract-First:** este documento es la especificación que la implementación
+    Quarkus debe satisfacer. El contrato manda.
+
+    <details><summary>Nota de migración (monolito wilson-ec)</summary>
+    Absorbe los ~15 feature-flags <code>view*</code>/<code>tiene*</code>, banners,
+    popups e imágenes de marca que hoy viven mezclados en la entidad
+    <code>Catalogo</code> — resuelve ADR-006. El branding con tipografía/paleta y
+    el registro de dominios son capacidades NUEVAS (cada cliente legacy es un WAR
+    dedicado sin theming en runtime). Las notas de migración por operación van en
+    desplegables como este.
+    </details>
+  contact:
+    name: Equipo Plataforma — Promotick
+  license:
+    name: Propietario — uso interno Promotick
+    url: https://www.promotick.com
+  x-audience: internal
+  x-lifecycle: draft
+
+servers:
+  - url: http://core-programa.internal/api/v1
+    description: Red privada (solo alcanzable desde el API Gateway vía mTLS)
+
+tags:
+  - name: programs
+    description: Registro y ciclo de vida de programas/tenants
+  - name: domains
+    description: Consulta "¿a qué programa pertenece este dominio?" — uso exclusivo del Gateway
+  - name: companies
+    description: Registro único de Empresas (ADR-005) — una Empresa puede ser dueña de un programa y/o agrupar participantes
+  - name: company-users
+    description: >
+      Admins externos del tenant (ADR-020) — invitación, roles y estado de los
+      usuarios con los que la Empresa cliente administra su programa en
+      autoservicio. El Core orquesta el admin API de Keycloak (una organización
+      por Empresa); las apps nunca hablan con Keycloak directamente.
+  - name: settings
+    description: Configuración clave/valor del programa — claves TIPADAS declaradas por la plataforma, valores asignados por el admin
+  - name: analytics
+    description: >
+      Analítica de visitas a la web del programa — reportes de solo lectura.
+      La INGESTA no es API síncrona: la web del programa (vía su BFF) publica el
+      evento `web.visit.v1` (sesión, dominio, canal) en Kafka y este Core lo
+      agrega. **REQUIERE VALIDACIÓN:** si el volumen de visitas crece, esta
+      capacidad es candidata a extraerse a un servicio de analítica dedicado.
+
+security:
+  - internalAuth: []
+
+paths:
+  /programs:
+    post:
+      operationId: createProgram
+      tags: [programs]
+      summary: Registrar un programa/cliente nuevo
+      description: |
+        Crea el registro del programa (tenant) con su configuración inicial:
+        nombre, dominio deseado, branding básico y módulos habilitados.
+
+        Operación **síncrona y rápida** (validar + persistir); los pasos lentos
+        de la provisión (client/group en Keycloak, DNS, cache warming del
+        catálogo inicial) ocurren de forma asíncrona vía el evento
+        `program.provisioned.v1` — el estado se consulta en `provisioningStatus`.
+
+        Es el endpoint detrás del requisito "levantar una web en segundos":
+        no dispara ningún despliegue, solo crea el registro que la Web SaaS de
+        Puntos resuelve en runtime.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-programa.internal/api/v1/programs" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 7f9c2e10-4b3a-4f6d-9e21-abc123def456" \
+              -H "Content-Type: application/json" \
+              -d '{"name":"Ferretería El Tornillo","slug":"el-tornillo","productLine":"SAAS","ownerCompanyId":"emp_el-tornillo","domain":{"mode":"SUBDOMAIN","value":"el-tornillo.puntos.promotick.com"}}'
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProgramCreate'
+            examples:
+              altaSaaS:
+                summary: Alta de una empresa nueva desde la Consola de Programas
+                value:
+                  name: "Ferretería El Tornillo"
+                  slug: "el-tornillo"
+                  productLine: SAAS
+                  domain:
+                    mode: SUBDOMAIN
+                    value: "el-tornillo.puntos.promotick.com"
+      responses:
+        '201':
+          description: >
+            Programa registrado; la provisión asíncrona quedó en curso
+            (`provisioningStatus: PROVISIONING`).
+          headers:
+            Location:
+              description: URL del programa creado.
+              schema:
+                type: string
+                example: /api/v1/programs/prg_el-tornillo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Program'
+        '200':
+          description: Repetición idempotente (misma `Idempotency-Key`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Program'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: >
+            El `slug` o el dominio ya están registrados por otro programa
+            (`domain-already-taken`), o `Idempotency-Key` reutilizada con
+            cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+    get:
+      operationId: listPrograms
+      tags: [programs]
+      summary: Listar programas registrados
+      description: >
+        Listado paginado de programas — uso de la Consola de Programas
+        (vista de todas las empresas del SaaS) y de operaciones Promotick.
+        Requiere scope administrativo de plataforma.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-programa.internal/api/v1/programs?productLine=SAAS&status=ACTIVE&page=0&size=20" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: productLine
+          in: query
+          required: false
+          description: Filtra por línea de producto (SaaS vs. cliente personalizado).
+          schema:
+            $ref: '#/components/schemas/ProductLine'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ProgramStatus'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de programas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProgramPage'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /programs/{programId}:
+    get:
+      operationId: getProgram
+      tags: [programs]
+      summary: Detalle de un programa
+      description: >
+        Devuelve la configuración completa del programa: branding, dominio,
+        módulos, catálogos asociados y estado de provisión. Es el endpoint que
+        la Web de Puntos / Web SaaS de Puntos consulta para cargar el theme en
+        runtime.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-programa.internal/api/v1/programs/prg_el-tornillo" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "X-UIRequest: <contexto-firmado-por-el-gateway>"
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/UIRequest'
+        - $ref: '#/components/parameters/ProgramId'
+      responses:
+        '200':
+          description: Configuración del programa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Program'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /programs/{programId}/status:
+    patch:
+      operationId: changeProgramStatus
+      tags: [programs]
+      summary: Activar, suspender o dar de baja un programa
+      description: >
+        Cambia el estado del programa. Suspender un programa bloquea el acceso
+        de sus participantes (el Gateway rechaza requests de ese tenant) sin
+        borrar ningún dato.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PATCH "http://core-programa.internal/api/v1/programs/prg_el-tornillo/status" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"status":"SUSPENDED","reason":"Suspensión por falta de pago"}'
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/ProgramId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status, reason]
+              properties:
+                status:
+                  $ref: '#/components/schemas/ProgramStatus'
+                reason:
+                  type: string
+                  description: Motivo del cambio (auditoría).
+                  example: "Suspensión por falta de pago"
+      responses:
+        '200':
+          description: Estado actualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Program'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /domains/{domain}/program:
+    get:
+      operationId: getProgramByDomain
+      tags: [domains]
+      summary: Obtener el programa al que pertenece un dominio
+      description: |
+        Responde una sola pregunta: **"un usuario entró por el dominio X —
+        ¿de qué programa/cliente es?"**.
+
+        Ejemplo: alguien abre `el-tornillo.puntos.promotick.com` → este endpoint
+        devuelve que ese dominio pertenece al programa `prg_el-tornillo`, con su
+        catálogo por defecto y su estado.
+
+        **Quién lo usa y para qué:** exclusivamente el **API Gateway**, en cada
+        request entrante, para saber a qué tenant dirigir la llamada y armar el
+        `UIRequest` firmado. Ningún frontend ni cliente externo lo consume — si
+        el tenant se resolviera con datos enviados por el navegador, un usuario
+        podría suplantar a otro cliente cambiando el identificador (tenant
+        spoofing). Este endpoint es la fuente de verdad que lo impide.
+
+        Al ser un `GET`, no lleva cuerpo de request: la única entrada es la
+        variable de path `{domain}` (ver el ejemplo de llamada a la derecha).
+
+        **Seguridad del input (defensa en profundidad):**
+        - El `{domain}` que envía el Gateway proviene de su **routing TLS/SNI**
+          (el listener por el que realmente entró el request), **nunca del header
+          `Host` crudo del cliente** — un `Host` inventado hacia un dominio no
+          registrado muere en el borde (respuesta `421`/`404` del listener por
+          defecto), antes de llegar aquí.
+        - El Gateway **normaliza y valida** el hostname (minúsculas, patrón
+          RFC 1123, sin `/`, `%`, puertos ni esquemas) antes de componer esta URL;
+          este servicio lo re-valida con el `pattern` del parámetro — un payload
+          de path traversal o inyección se rechaza con `400` en ambas capas.
+        - Solo la **identidad de servicio del Gateway** (certificado mTLS +
+          JWT interno) está autorizada a invocar esta operación — allowlist por
+          identidad, no solo por red.
+        - Aunque todas las capas anteriores fallaran, el dato devuelto no otorga
+          acceso: el cruce de membresía (identidad ↔ programa) sigue bloqueando
+          el acceso a datos de otro tenant.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada desde el Gateway
+          source: |
+            curl "http://core-programa.internal/api/v1/domains/el-tornillo.puntos.promotick.com/program" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: domain
+          in: path
+          required: true
+          description: >
+            Hostname RFC 1123 en minúsculas (sin esquema, puerto, path ni
+            caracteres codificados). El servicio rechaza con `400` cualquier
+            valor que no cumpla el patrón — defensa ante inyección de path o
+            payloads en el parámetro.
+          schema:
+            type: string
+            pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$'
+            maxLength: 253
+            example: "el-tornillo.puntos.promotick.com"
+      responses:
+        '200':
+          description: Programa al que pertenece el dominio
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProgramByDomain'
+              examples:
+                dominioSaaS:
+                  summary: Dominio de una empresa del SaaS
+                  value:
+                    tenantId: "el-tornillo"
+                    programId: "prg_el-tornillo"
+                    defaultCatalogId: "cat_el-tornillo_main"
+                    status: ACTIVE
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Ningún programa registrado para ese dominio.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /programs/{programId}/companies:
+    post:
+      operationId: createCompany
+      tags: [companies]
+      summary: Registrar una Empresa
+      description: >
+        Crea una Empresa en el registro único de la plataforma, asociada al
+        programa (ADR-005). El Core de Participantes gestiona luego las
+        membresías participante↔Empresa referenciando este registro; el Core
+        de Puntos la consulta para reglas por Empresa.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-programa.internal/api/v1/programs/prg_el-tornillo/companies" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 7f9c2e10-4b3a-4f6d-9e21-abc123def456" \
+              -H "Content-Type: application/json" \
+              -d '{"name":"Distribuidora Andina S.A.","description":"Empresa distribuidora asociada al programa"}'
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ProgramId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompanyCreate'
+      responses:
+        '201':
+          description: Empresa registrada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Company'
+        '200':
+          description: Repetición idempotente (misma `Idempotency-Key`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Company'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Ya existe una Empresa con ese nombre en el programa, o `Idempotency-Key` reutilizada con cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+    get:
+      operationId: listCompanies
+      tags: [companies]
+      summary: Listar Empresas del programa
+      description: Listado paginado de Empresas registradas en el programa.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-programa.internal/api/v1/programs/prg_el-tornillo/companies?page=0&size=20" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/ProgramId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de Empresas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompanyPage'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /programs/{programId}/companies/{companyId}:
+    get:
+      operationId: getCompany
+      tags: [companies]
+      summary: Detalle de una Empresa
+      description: Devuelve la Empresa y su conteo de miembros (informado por el Core de Participantes).
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-programa.internal/api/v1/programs/prg_el-tornillo/companies/emp_andina" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/ProgramId'
+        - $ref: '#/components/parameters/CompanyId'
+      responses:
+        '200':
+          description: Detalle de la Empresa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Company'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /companies/{companyId}/user-invitations:
+    post:
+      operationId: inviteCompanyUser
+      tags: [company-users]
+      summary: Invitar a un admin externo del tenant
+      description: |
+        Invita a una persona de la Empresa cliente a administrar sus programas.
+        El Core crea la invitación en la **organización de Keycloak de la
+        Empresa** y Keycloak envía el correo: el invitado define su contraseña
+        al aceptar y, en su primer ingreso, **enrola TOTP obligatorio** (app
+        autenticadora) — sin TOTP no entra al Admin SaaS.
+
+        Reglas:
+        - El correo no debe ser ya miembro de la organización ni tener una
+          invitación pendiente (`409`).
+        - Un usuario `DISABLED` sigue siendo miembro (nunca se borra): invitar
+          su correo también responde `409` (`already-member`) — para devolverle
+          el acceso, rehabilítalo con `updateCompanyUser`.
+        - La invitación expira (`expiresAt`); una invitación expirada se revoca
+          y se vuelve a invitar — no existe "reenviar".
+        - **Quién puede invitar:** el rol `OWNER` del tenant desde el Admin
+          SaaS; la Consola de Programas invita al **primer Propietario** durante
+          el alta del tenant (es el arranque del ciclo: después la Empresa se
+          autogestiona).
+
+        <details><summary>Nota de migración (monolito wilson-ec)</summary>
+        El monolito no tiene autoservicio de usuarios admin: las cuentas del
+        administrador se crean a mano (registro directo en BD con contraseña
+        local, sin segundo factor). Esta operación lo reemplaza por invitación +
+        Keycloak con TOTP obligatorio.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "http://core-programa.internal/api/v1/companies/emp_el-tornillo/user-invitations" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Idempotency-Key: 3a1f8c22-9d4e-4b7a-8f10-def456abc789" \
+              -H "Content-Type: application/json" \
+              -d '{"email":"jvaldez@eltornillo.pe","role":"OPERATOR"}'
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CompanyId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserInvitationCreate'
+            examples:
+              invitarOperador:
+                summary: El Propietario invita a un operador de su equipo
+                value:
+                  email: "jvaldez@eltornillo.pe"
+                  role: OPERATOR
+              primerPropietario:
+                summary: La Consola invita al primer Propietario al provisionar el tenant
+                value:
+                  email: "maria.paredes@eltornillo.pe"
+                  role: OWNER
+      responses:
+        '201':
+          description: Invitación creada; Keycloak envió el correo de invitación.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserInvitation'
+              examples:
+                invitacionEnviada:
+                  summary: Invitación creada y correo enviado
+                  value:
+                    id: "inv_8f2k1a"
+                    companyId: "emp_el-tornillo"
+                    email: "jvaldez@eltornillo.pe"
+                    role: OPERATOR
+                    status: PENDING
+                    invitedBy: "usr_ext_2c8k4p"
+                    expiresAt: "2026-08-25T23:59:59Z"
+                    createdAt: "2026-08-18T15:30:00Z"
+        '200':
+          description: Repetición idempotente (misma `Idempotency-Key`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserInvitation'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: >
+            El correo ya es miembro de la organización (`already-member` —
+            incluye usuarios `DISABLED`: rehabilítalos con `updateCompanyUser`),
+            ya tiene una invitación pendiente (`invitation-pending`), o
+            `Idempotency-Key` reutilizada con cuerpo diferente.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+    get:
+      operationId: listUserInvitations
+      tags: [company-users]
+      summary: Listar invitaciones de la Empresa
+      description: >
+        Invitaciones de la organización con su estado (pendientes, aceptadas,
+        revocadas y expiradas), para que el Propietario haga seguimiento y
+        revoque las que correspondan.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-programa.internal/api/v1/companies/emp_el-tornillo/user-invitations?status=PENDING&page=0&size=20" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CompanyId'
+        - name: status
+          in: query
+          required: false
+          description: Filtra por estado de la invitación.
+          schema:
+            $ref: '#/components/schemas/InvitationStatus'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de invitaciones
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserInvitationPage'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /companies/{companyId}/user-invitations/{invitationId}:
+    delete:
+      operationId: revokeUserInvitation
+      tags: [company-users]
+      summary: Revocar una invitación no aceptada
+      description: >
+        Revoca una invitación `PENDING` o `EXPIRED`: el enlace del correo deja
+        de servir de inmediato. Revocar una invitación ya `REVOKED` es
+        idempotente (`204`). Una invitación ya aceptada no se revoca (`409`) —
+        para retirar el acceso de esa persona, deshabilita al usuario con
+        `updateCompanyUser`.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X DELETE "http://core-programa.internal/api/v1/companies/emp_el-tornillo/user-invitations/inv_8f2k1a" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/InvitationId'
+      responses:
+        '204':
+          description: Invitación revocada.
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: La invitación ya fue aceptada (`invitation-already-accepted`) — deshabilita al usuario en su lugar.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /companies/{companyId}/users:
+    get:
+      operationId: listCompanyUsers
+      tags: [company-users]
+      summary: Listar los admins externos de la Empresa
+      description: >
+        Miembros de la organización de Keycloak de la Empresa, con su rol,
+        estado y si ya enrolaron TOTP. Es la pantalla "Usuarios" del Admin SaaS.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-programa.internal/api/v1/companies/emp_el-tornillo/users?role=OPERATOR&status=ACTIVE&page=0&size=20" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CompanyId'
+        - name: role
+          in: query
+          required: false
+          description: Filtra por rol dentro del tenant.
+          schema:
+            $ref: '#/components/schemas/CompanyUserRole'
+        - name: status
+          in: query
+          required: false
+          description: Filtra por estado del usuario.
+          schema:
+            $ref: '#/components/schemas/CompanyUserStatus'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de usuarios del tenant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompanyUserPage'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /companies/{companyId}/users/{userId}:
+    patch:
+      operationId: updateCompanyUser
+      tags: [company-users]
+      summary: Cambiar el rol o el estado de un admin externo
+      description: |
+        Cambia el rol (`OWNER`/`OPERATOR`/`ANALYST`) o habilita/deshabilita al
+        usuario. Un usuario **nunca se borra**: se deshabilita (`DISABLED`) y su
+        rastro de auditoría se conserva; volver a habilitarlo restaura su acceso
+        sin re-invitarlo.
+
+        **Protección de último Propietario:** degradar de rol o deshabilitar al
+        único `OWNER` activo de la Empresa responde `409` (`last-owner`) — el
+        tenant nunca queda sin nadie que pueda gestionar usuarios. Un `OWNER`
+        puede modificarse a sí mismo (perdiendo el acceso correspondiente en
+        caliente); si es el único activo, aplica igualmente el `409`.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PATCH "http://core-programa.internal/api/v1/companies/emp_el-tornillo/users/usr_ext_5h2m9c" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"role":"ANALYST"}'
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/CompanyId'
+        - $ref: '#/components/parameters/CompanyUserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompanyUserUpdate'
+            examples:
+              degradarAAnalista:
+                summary: Pasar a un operador a solo lectura
+                value:
+                  role: ANALYST
+              deshabilitar:
+                summary: Retirar el acceso a alguien que dejó la empresa
+                value:
+                  status: DISABLED
+      responses:
+        '200':
+          description: Usuario actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompanyUser'
+              examples:
+                degradadoAAnalista:
+                  summary: Operador pasado a solo lectura
+                  value:
+                    id: "usr_ext_5h2m9c"
+                    companyId: "emp_el-tornillo"
+                    email: "jvaldez@eltornillo.pe"
+                    firstName: "Jorge"
+                    lastName: "Valdez"
+                    role: ANALYST
+                    status: ACTIVE
+                    mfaEnrolled: true
+                    lastLoginAt: "2026-08-18T09:12:00Z"
+                    createdAt: "2026-08-10T14:00:00Z"
+                    updatedAt: "2026-08-18T16:05:00Z"
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Es el único `OWNER` activo de la Empresa (`last-owner`) — asigna otro Propietario antes de degradarlo o deshabilitarlo.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /programs/{programId}/settings:
+    get:
+      operationId: listSettings
+      tags: [settings]
+      summary: Configuración clave/valor del programa
+      description: |
+        Devuelve TODAS las claves de configuración con su valor vigente (o el
+        default de la plataforma si el programa no lo cambió). Las claves son
+        **tipadas y declaradas por la plataforma** — no existen claves libres:
+        agregar una clave nueva es un cambio de la plataforma (con su default),
+        nunca un string inventado por un admin. Esto evita typos, claves
+        fantasma y valores sin validación.
+
+        **Registro inicial de claves:**
+
+        | Clave | Tipo | Default | Qué configura |
+        |---|---|---|---|
+        | `redemption.ccEmail` | EMAIL | — | Copia (BCC) de cada confirmación de canje al ejecutivo Promotick del programa |
+        | `contact.recipientEmail` | EMAIL | — | Destinatario del formulario de contacto de la web |
+        | `contact.phone` | STRING | — | Teléfono/WhatsApp visible en la web del programa |
+        | `mail.senderName` | STRING | nombre del programa | Nombre del remitente de los mailings |
+        | `mail.senderEmail` | EMAIL | no-reply@puntos.promotick.com | Remitente de los mailings (dominio verificado por la plataforma) |
+        | `redemption.termsRequired` | BOOLEAN | true | Exigir aceptación del TyC vigente antes de canjear |
+        | `points.showExpirationBanner` | BOOLEAN | true | Mostrar el aviso de puntos por vencer en el home |
+        | `web.sessionTimeoutMinutes` | INTEGER | 30 | Minutos de inactividad antes de cerrar la sesión de la web |
+
+        <details><summary>Nota de migración (monolito)</summary>
+        Reemplaza <code>SP_CONFIGURACION_WEB_OBTENER</code> y la configuración
+        dispersa de <code>ConfiguracionDaoImpl</code>, con tipado y validación
+        que el monolito no tenía.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-programa.internal/api/v1/programs/prg_el-tornillo/settings" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/ProgramId'
+      responses:
+        '200':
+          description: Todas las claves con su valor vigente
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Setting'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /programs/{programId}/settings/{settingKey}:
+    put:
+      operationId: updateSetting
+      tags: [settings]
+      summary: Asignar el valor de una clave
+      description: >
+        Asigna el valor de una clave DECLARADA para este programa. Clave
+        inexistente en el registro → `404` (`unknown-setting`); valor que no
+        cumple el tipo/formato de la clave (ej. un EMAIL inválido) → `422`.
+        Enviar `value: null` restaura el default de la plataforma.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X PUT "http://core-programa.internal/api/v1/programs/prg_el-tornillo/settings/redemption.ccEmail" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-Correlation-Id: c0rr-1234" \
+              -H "Content-Type: application/json" \
+              -d '{"value":"ejecutivo.eltornillo@promotick.com"}'
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/ProgramId'
+        - name: settingKey
+          in: path
+          required: true
+          description: Clave del registro (formato punto.notación).
+          schema:
+            type: string
+            pattern: '^[a-z]+(\.[a-zA-Z]+)+$'
+            example: "redemption.ccEmail"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value:
+                  type: string
+                  nullable: true
+                  description: Valor a asignar (null restaura el default).
+                  example: "ejecutivo.eltornillo@promotick.com"
+      responses:
+        '200':
+          description: Valor asignado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Setting'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Programa inexistente, o clave fuera del registro (`unknown-setting`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: El valor no cumple el tipo/formato de la clave.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /programs/{programId}/reports/visits:
+    get:
+      operationId: reportVisits
+      tags: [analytics]
+      summary: Detalle de visitas a la web del programa (reporte)
+      description: |
+        Detalle de las visitas registradas a la web del programa en el período:
+        una fila por visita, con su sesión, dominio, canal y — si el visitante
+        estaba autenticado — el participante. Con `format=xlsx` devuelve el
+        archivo Excel de exportación.
+
+        **Ingesta (asíncrona, nunca por esta API):** la web del programa (vía
+        su BFF) publica el evento `web.visit.v1` (sesión, dominio, canal) en
+        Kafka; este Core lo consume y agrega — no existe un endpoint síncrono
+        de registro de visitas.
+
+        **REQUIERE VALIDACIÓN:** si el volumen de visitas crece, la analítica
+        es candidata a extraerse a un servicio dedicado — este contrato quedaría
+        como fachada o se movería con ella.
+
+        <details><summary>Nota de migración (monolito wilson-ec)</summary>
+        Reemplaza el registro de visitas del monolito (inserción síncrona en la
+        tabla de visitas dentro del request de la página) por ingesta vía
+        evento, y el reporte de visitas del backoffice por esta operación.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-programa.internal/api/v1/programs/prg_el-tornillo/reports/visits?from=2026-08-01&to=2026-08-17&page=0&size=50" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-el-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/UIRequest'
+        - $ref: '#/components/parameters/ProgramId'
+        - name: from
+          in: query
+          required: false
+          description: Fecha inicial del período (inclusive).
+          schema: { type: string, format: date, example: "2026-08-01" }
+        - name: to
+          in: query
+          required: false
+          description: Fecha final del período (inclusive).
+          schema: { type: string, format: date, example: "2026-08-17" }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Format'
+      responses:
+        '200':
+          description: Página de visitas (json) o archivo de exportación (xlsx)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VisitPage'
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /programs/{programId}/reports/visit-summary:
+    get:
+      operationId: reportVisitSummary
+      tags: [analytics]
+      summary: Serie temporal de visitas (gráfico del dashboard)
+      description: |
+        Serie temporal agregada de visitas y visitantes únicos del programa,
+        por día, semana o mes — es la fuente del gráfico de visitas del
+        dashboard de inicio del backoffice.
+
+        **Ingesta (asíncrona, nunca por esta API):** la web del programa (vía
+        su BFF) publica el evento `web.visit.v1` (sesión, dominio, canal) en
+        Kafka; este Core lo consume y agrega — no existe un endpoint síncrono
+        de registro de visitas.
+
+        **REQUIERE VALIDACIÓN:** si el volumen de visitas crece, la analítica
+        es candidata a extraerse a un servicio dedicado — este contrato quedaría
+        como fachada o se movería con ella.
+
+        <details><summary>Nota de migración (monolito wilson-ec)</summary>
+        Reemplaza la consulta agregada de visitas que alimenta el gráfico del
+        home del backoffice del monolito.
+        </details>
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "http://core-programa.internal/api/v1/programs/prg_el-tornillo/reports/visit-summary?from=2026-08-01&to=2026-08-17&granularity=DAY" \
+              -H "Authorization: Bearer <token-de-servicio>" \
+              -H "X-UIRequest: <contexto-firmado-por-el-gateway>" \
+              -H "X-Correlation-Id: c0rr-1234"
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/UIRequest'
+        - $ref: '#/components/parameters/ProgramId'
+        - name: from
+          in: query
+          required: false
+          description: Fecha inicial del período (inclusive).
+          schema: { type: string, format: date, example: "2026-08-01" }
+        - name: to
+          in: query
+          required: false
+          description: Fecha final del período (inclusive).
+          schema: { type: string, format: date, example: "2026-08-17" }
+        - name: granularity
+          in: query
+          required: false
+          description: Granularidad de los puntos de la serie.
+          schema:
+            $ref: '#/components/schemas/VisitGranularity'
+      responses:
+        '200':
+          description: Serie temporal de visitas del período
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VisitSummary'
+              examples:
+                serieDiaria:
+                  summary: Serie diaria para el gráfico del dashboard
+                  value:
+                    programId: "prg_el-tornillo"
+                    from: "2026-08-01"
+                    to: "2026-08-03"
+                    granularity: DAY
+                    totalVisits: 1240
+                    totalUniqueVisitors: 372
+                    points:
+                      - periodStart: "2026-08-01"
+                        visits: 480
+                        uniqueVisitors: 150
+                      - periodStart: "2026-08-02"
+                        visits: 390
+                        uniqueVisitors: 128
+                      - periodStart: "2026-08-03"
+                        visits: 370
+                        uniqueVisitors: 118
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+components:
+  securitySchemes:
+    internalAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >
+        JWT interno de servicio-a-servicio emitido/propagado por el Gateway
+        (además del mTLS a nivel de transporte). Las operaciones de alta y
+        gestión requieren scope de plataforma (Consola de Programas /
+        operaciones Promotick), no de participante.
+
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: true
+      description: Identificador de correlación propagado end-to-end (OpenTelemetry).
+      schema:
+        type: string
+    UIRequest:
+      name: X-UIRequest
+      in: header
+      required: true
+      description: >
+        Contexto de tenant/participante firmado por el Gateway — obligatorio
+        en las operaciones que la web del programa consume en runtime.
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >
+        Clave de idempotencia de la operación — la misma key con el mismo
+        cuerpo repite la respuesta original; con cuerpo diferente responde `409`.
+      schema:
+        type: string
+        format: uuid
+    CompanyId:
+      name: companyId
+      in: path
+      required: true
+      schema: { type: string, example: "emp_andina" }
+    InvitationId:
+      name: invitationId
+      in: path
+      required: true
+      schema: { type: string, example: "inv_8f2k1a" }
+    CompanyUserId:
+      name: userId
+      in: path
+      required: true
+      description: Identificador del admin externo (miembro de la organización de Keycloak de la Empresa).
+      schema: { type: string, example: "usr_ext_5h2m9c" }
+    ProgramId:
+      name: programId
+      in: path
+      required: true
+      schema:
+        type: string
+        example: "prg_el-tornillo"
+    Page:
+      name: page
+      in: query
+      required: false
+      description: Número de página, base 0.
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Size:
+      name: size
+      in: query
+      required: false
+      description: Tamaño de página.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Format:
+      name: format
+      in: query
+      required: false
+      description: Formato de salida — json (default) o xlsx para exportación a Excel.
+      schema:
+        type: string
+        enum: [json, xlsx]
+        default: json
+
+  responses:
+    BadRequest:
+      description: Request malformado (validación sintáctica).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: Token ausente o inválido.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: El scope no autoriza la operación (se requiere scope de plataforma).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: Recurso no encontrado (programa, banner, FAQ o versión de TyC, según la operación).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InternalError:
+      description: Error interno no manejado.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  schemas:
+    Problem:
+      type: object
+      description: Formato estándar de error (Problem Details, RFC 9457 — obsoleta a RFC 7807), común a todos los Cores.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri
+          example: "https://apis.promotick.com/problems/domain-already-taken"
+        title:
+          type: string
+          example: "Dominio ya registrado"
+        status:
+          type: integer
+          example: 409
+        detail:
+          type: string
+          example: "El dominio el-tornillo.puntos.promotick.com ya está registrado por otro programa."
+        instance:
+          type: string
+          format: uri-reference
+          description: URI que identifica la ocurrencia específica del problema (ej. la ruta del request que falló).
+          example: "/api/v1/programs"
+        correlationId:
+          type: string
+          example: "c0rr-1234"
+
+    ProductLine:
+      type: string
+      description: >
+        Línea de producto del programa — SAAS (instancia compartida multi-tenant,
+        alta vía Consola) o BESPOKE (cliente personalizado con instancia dedicada).
+        El Core trata ambos igual; el campo existe para reporting y para que la
+        Consola liste solo su línea.
+      enum: [SAAS, BESPOKE]
+
+    ProgramStatus:
+      type: string
+      enum: [ACTIVE, SUSPENDED, DECOMMISSIONED]
+
+    ProvisioningStatus:
+      type: string
+      description: >
+        Avance de la provisión asíncrona posterior al alta (Keycloak, dominio,
+        cache warming) — la maneja el Provisioning Consumer vía
+        `program.provisioned.v1`.
+      enum: [PROVISIONING, READY, FAILED]
+
+    DomainConfig:
+      type: object
+      required: [mode, value]
+      properties:
+        mode:
+          type: string
+          description: >
+            SUBDOMAIN = subdominio provisto por Promotick;
+            CUSTOM = dominio propio del cliente (requiere verificación DNS —
+            ver ADR-012 sobre si se habilita).
+          enum: [SUBDOMAIN, CUSTOM]
+        value:
+          type: string
+          example: "el-tornillo.puntos.promotick.com"
+        verified:
+          type: boolean
+          description: Solo relevante para CUSTOM — si la verificación DNS ya pasó.
+
+    ProgramCreate:
+      type: object
+      required: [name, slug, productLine, domain]
+      properties:
+        name:
+          type: string
+          example: "Ferretería El Tornillo"
+        slug:
+          type: string
+          description: Identificador legible y único (se usa en URLs y keys de Redis).
+          pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+          example: "el-tornillo"
+        productLine:
+          $ref: '#/components/schemas/ProductLine'
+        ownerCompanyId:
+          type: string
+          description: >
+            Empresa dueña del programa (registro único, ADR-005). Una Empresa
+            puede ser dueña de N programas — es el mecanismo para "branding
+            distinto por experiencia": cada experiencia es un programa propio
+            (ADR-017), nunca branding por catálogo.
+          example: "emp_el-tornillo"
+        domain:
+          $ref: '#/components/schemas/DomainConfig'
+
+    Program:
+      type: object
+      required: [id, name, slug, productLine, status, provisioningStatus, domain, defaultCatalogId, createdAt]
+      properties:
+        id:
+          type: string
+          example: "prg_el-tornillo"
+        name:
+          type: string
+          example: "Ferretería El Tornillo"
+        slug:
+          type: string
+          example: "el-tornillo"
+        productLine:
+          $ref: '#/components/schemas/ProductLine'
+        ownerCompanyId:
+          type: string
+          description: Empresa dueña del programa (una Empresa puede tener N programas).
+          example: "emp_el-tornillo"
+        status:
+          $ref: '#/components/schemas/ProgramStatus'
+        provisioningStatus:
+          $ref: '#/components/schemas/ProvisioningStatus'
+        domain:
+          $ref: '#/components/schemas/DomainConfig'
+        defaultCatalogId:
+          type: string
+          description: Catálogo (tier) por defecto — el que ve un visitante anónimo y el asignado a los participantes nuevos si no se indica otro.
+          example: "cat_el-tornillo_main"
+        catalogIds:
+          type: array
+          description: Catálogos (tiers) del programa — cada uno con su propia personalización (ADR-018).
+          items:
+            type: string
+          example: ["cat_el-tornillo_main", "cat_el-tornillo_premium"]
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-08-01T12:00:00Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2026-08-15T09:30:00Z"
+
+    ProgramPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Program'
+        page:
+          type: integer
+          example: 0
+        size:
+          type: integer
+          example: 20
+        totalItems:
+          type: integer
+          example: 12
+        totalPages:
+          type: integer
+          example: 1
+
+    ProgramByDomain:
+      type: object
+      description: >
+        Respuesta mínima con la que el Gateway construye el UIRequest:
+        a qué tenant/programa pertenece el dominio consultado, su catálogo
+        por defecto y si el programa está activo (un programa SUSPENDED
+        se rechaza en el borde, sin llegar a los Cores).
+      required: [tenantId, programId, status]
+      properties:
+        tenantId:
+          type: string
+          example: "el-tornillo"
+        programId:
+          type: string
+          example: "prg_el-tornillo"
+        defaultCatalogId:
+          type: string
+          example: "cat_el-tornillo_main"
+        status:
+          $ref: '#/components/schemas/ProgramStatus'
+
+    CompanyCreate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, example: "Distribuidora Andina S.A." }
+        description: { type: string, example: "Empresa distribuidora asociada al programa" }
+
+    Company:
+      type: object
+      required: [id, programId, name, createdAt]
+      properties:
+        id: { type: string, example: "emp_andina" }
+        programId: { type: string, example: "prg_el-tornillo" }
+        name: { type: string, example: "Distribuidora Andina S.A." }
+        description: { type: string, example: "Empresa distribuidora asociada al programa" }
+        memberCount:
+          type: integer
+          description: Miembros activos (dato informado por el Core de Participantes).
+          example: 42
+        createdAt: { type: string, format: date-time, example: "2026-07-15T10:00:00Z" }
+
+    CompanyPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Company'
+        page: { type: integer, example: 0 }
+        size: { type: integer, example: 20 }
+        totalItems: { type: integer, example: 8 }
+        totalPages: { type: integer, example: 1 }
+
+    CompanyUserRole:
+      type: string
+      description: >
+        Rol del admin externo dentro del tenant (ADR-020) —
+        OWNER (Propietario): todo lo operativo + gestión de usuarios (y billing a futuro);
+        OPERATOR (Operador): participantes, cargas, catálogo y contenido;
+        ANALYST (Analista): solo lectura y reportes. El Gateway evalúa la
+        autorización del canal ADMIN_SAAS como canal × rol.
+      enum: [OWNER, OPERATOR, ANALYST]
+      example: OPERATOR
+
+    CompanyUserStatus:
+      type: string
+      description: >
+        Estado del admin externo — INVITED: aceptó la invitación y creó su
+        contraseña, pero aún no completa el enrolamiento TOTP de su primer
+        ingreso al Admin SaaS (pasa a ACTIVE al completarlo — lo asigna solo
+        el sistema); ACTIVE: acceso vigente; DISABLED: acceso retirado
+        (nunca se borra, se deshabilita).
+      enum: [INVITED, ACTIVE, DISABLED]
+      example: ACTIVE
+
+    InvitationStatus:
+      type: string
+      description: >
+        Estado de la invitación — PENDING: enviada, sin aceptar; ACCEPTED: el
+        invitado ya creó su cuenta; REVOKED: revocada por un Propietario;
+        EXPIRED: venció sin aceptarse (se revoca y se vuelve a invitar).
+      enum: [PENDING, ACCEPTED, REVOKED, EXPIRED]
+      example: PENDING
+
+    UserInvitationCreate:
+      type: object
+      required: [email, role]
+      properties:
+        email:
+          type: string
+          format: email
+          description: Correo de la persona invitada — ahí llega el enlace para crear su contraseña y enrolar TOTP.
+          example: "jvaldez@eltornillo.pe"
+        role:
+          $ref: '#/components/schemas/CompanyUserRole'
+
+    UserInvitation:
+      type: object
+      required: [id, companyId, email, role, status, expiresAt, createdAt]
+      properties:
+        id: { type: string, example: "inv_8f2k1a" }
+        companyId: { type: string, example: "emp_el-tornillo" }
+        email: { type: string, format: email, example: "jvaldez@eltornillo.pe" }
+        role:
+          $ref: '#/components/schemas/CompanyUserRole'
+        status:
+          $ref: '#/components/schemas/InvitationStatus'
+        invitedBy:
+          type: string
+          description: >
+            Quién invitó — un OWNER del tenant (`usr_ext_…`) o, en el alta del
+            tenant, el ejecutivo interno de la Consola (`usr_int_…`).
+          example: "usr_ext_2c8k4p"
+        expiresAt: { type: string, format: date-time, example: "2026-08-25T23:59:59Z" }
+        createdAt: { type: string, format: date-time, example: "2026-08-18T15:30:00Z" }
+
+    UserInvitationPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserInvitation'
+        page: { type: integer, example: 0 }
+        size: { type: integer, example: 20 }
+        totalItems: { type: integer, example: 3 }
+        totalPages: { type: integer, example: 1 }
+
+    CompanyUser:
+      type: object
+      description: >
+        Admin externo del tenant: miembro de la organización de Keycloak de la
+        Empresa (ADR-020). Nombre y apellido los completa la propia persona al
+        aceptar la invitación.
+      required: [id, companyId, email, role, status, mfaEnrolled, createdAt]
+      properties:
+        id: { type: string, example: "usr_ext_5h2m9c" }
+        companyId: { type: string, example: "emp_el-tornillo" }
+        email: { type: string, format: email, example: "jvaldez@eltornillo.pe" }
+        firstName: { type: string, example: "Jorge" }
+        lastName: { type: string, example: "Valdez" }
+        role:
+          $ref: '#/components/schemas/CompanyUserRole'
+        status:
+          $ref: '#/components/schemas/CompanyUserStatus'
+        mfaEnrolled:
+          type: boolean
+          readOnly: true
+          description: true si ya enroló su TOTP (obligatorio antes del primer acceso al Admin SaaS).
+          example: true
+        lastLoginAt:
+          type: string
+          format: date-time
+          nullable: true
+          readOnly: true
+          example: "2026-08-18T09:12:00Z"
+        createdAt: { type: string, format: date-time, example: "2026-08-10T14:00:00Z" }
+        updatedAt: { type: string, format: date-time, example: "2026-08-18T09:12:00Z" }
+
+    CompanyUserUpdate:
+      type: object
+      description: Cambia el rol, el estado, o ambos — al menos una propiedad presente.
+      minProperties: 1
+      properties:
+        role:
+          $ref: '#/components/schemas/CompanyUserRole'
+        status:
+          type: string
+          description: >
+            Solo ACTIVE (rehabilitar) o DISABLED (retirar el acceso) —
+            INVITED lo asigna únicamente el sistema; enviarlo responde 400.
+          enum: [ACTIVE, DISABLED]
+          example: DISABLED
+
+    CompanyUserPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CompanyUser'
+        page: { type: integer, example: 0 }
+        size: { type: integer, example: 20 }
+        totalItems: { type: integer, example: 5 }
+        totalPages: { type: integer, example: 1 }
+
+    Visit:
+      type: object
+      description: >
+        Una visita a la web del programa, tal como llegó en el evento
+        `web.visit.v1` publicado por la web/BFF en Kafka (sesión, dominio,
+        canal). `participantId` es null cuando el visitante navegaba sin
+        autenticarse.
+      required: [id, programId, sessionId, domain, channel, visitedAt]
+      properties:
+        id:
+          type: string
+          description: Identificador de la visita asignado por la ingesta.
+          example: "vis_9d2k7f"
+        programId:
+          type: string
+          example: "prg_el-tornillo"
+        sessionId:
+          type: string
+          description: Sesión de navegación reportada en el evento — agrupa las visitas de una misma persona en una misma sesión.
+          example: "ses_4b8e1c2f"
+        participantId:
+          type: string
+          nullable: true
+          description: Participante autenticado durante la visita; null si era un visitante anónimo.
+          example: "prt_7h3n9q"
+        domain:
+          type: string
+          description: Dominio por el que entró la visita (un programa puede tener subdominio y dominio propio).
+          example: "el-tornillo.puntos.promotick.com"
+        channel:
+          type: string
+          description: Canal de origen reportado en el evento (dispositivo/medio con el que se navegó).
+          enum: [WEB, MOBILE_WEB]
+          example: WEB
+        page:
+          type: string
+          description: Ruta de la página visitada dentro de la web del programa.
+          example: "/catalogo/taladro-percutor-bosch"
+        visitedAt:
+          type: string
+          format: date-time
+          example: "2026-08-15T18:42:10Z"
+
+    VisitPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Visit'
+        page: { type: integer, example: 0 }
+        size: { type: integer, example: 50 }
+        totalItems: { type: integer, example: 1240 }
+        totalPages: { type: integer, example: 25 }
+
+    VisitGranularity:
+      type: string
+      description: Granularidad de la serie temporal de visitas — por día, semana (inicia lunes) o mes calendario.
+      enum: [DAY, WEEK, MONTH]
+      default: DAY
+      example: DAY
+
+    VisitSummaryPoint:
+      type: object
+      description: Un punto de la serie temporal — el agregado de un día, una semana o un mes, según la granularidad pedida.
+      required: [periodStart, visits, uniqueVisitors]
+      properties:
+        periodStart:
+          type: string
+          format: date
+          description: Primer día del período que agrega el punto (el propio día, el lunes de la semana o el día 1 del mes).
+          example: "2026-08-01"
+        visits:
+          type: integer
+          description: Total de visitas del período.
+          example: 480
+        uniqueVisitors:
+          type: integer
+          description: Visitantes únicos del período (por sesión/participante).
+          example: 150
+
+    VisitSummary:
+      type: object
+      description: >
+        Serie temporal agregada de visitas del programa — la fuente del gráfico
+        del dashboard de inicio. Se agrega desde los eventos `web.visit.v1`
+        consumidos de Kafka.
+      required: [programId, from, to, granularity, totalVisits, totalUniqueVisitors, points]
+      properties:
+        programId:
+          type: string
+          example: "prg_el-tornillo"
+        from:
+          type: string
+          format: date
+          description: Inicio efectivo del período reportado.
+          example: "2026-08-01"
+        to:
+          type: string
+          format: date
+          description: Fin efectivo del período reportado.
+          example: "2026-08-17"
+        granularity:
+          $ref: '#/components/schemas/VisitGranularity'
+        totalVisits:
+          type: integer
+          description: Total de visitas de todo el período.
+          example: 1240
+        totalUniqueVisitors:
+          type: integer
+          description: Visitantes únicos de todo el período (no es la suma de los puntos — un mismo visitante puede aparecer en varios).
+          example: 372
+        points:
+          type: array
+          description: La serie, en orden cronológico ascendente.
+          items:
+            $ref: '#/components/schemas/VisitSummaryPoint'
+
+    Setting:
+      type: object
+      description: Clave de configuración tipada, con su valor vigente para el programa.
+      required: [key, type, value, isDefault, description]
+      properties:
+        key: { type: string, example: "redemption.ccEmail" }
+        type:
+          type: string
+          enum: [STRING, EMAIL, BOOLEAN, INTEGER]
+        value:
+          type: string
+          nullable: true
+          description: Valor vigente (serializado como string; null si no aplica).
+          example: "ejecutivo.eltornillo@promotick.com"
+        isDefault:
+          type: boolean
+          description: true si el programa usa el default de la plataforma (no lo ha personalizado).
+          example: false
+        default:
+          type: string
+          nullable: true
+          example: null
+        description: { type: string, example: "Copia (BCC) de cada confirmación de canje al ejecutivo Promotick del programa" }
+        updatedAt: { type: string, format: date-time, example: "2026-08-18T10:00:00Z" }
+        updatedBy: { type: string, example: "usr_admin_042" }

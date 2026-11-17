@@ -6,7 +6,7 @@
   `.claude/hooks/` contiene sus scripts.
 - La trazabilidad Jira → criterio → test se mantiene a mano: cada criterio
   `CA-xx` de `../../qa/casos` nombra sus tests, y los tests llevan la historia
-  (`@Tag("PIL-12")`, `{ tag: ['@PIL-12', '@CA-03'] }`) y el criterio en el
+  (`@Tag("PLAT-7")` en JUnit, `@PLAT-7 @CA-03` en Gherkin) y el criterio en el
   nombre.
 - Sólo datos sintéticos: no se pegan datos reales de participantes en prompts,
   tests ni ficheros del repositorio.

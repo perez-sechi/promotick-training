@@ -1,0 +1,22 @@
+name: contratos
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  lint-y-portal:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Lint de los contratos (style guide)
+        run: npx --yes @redocly/cli@latest lint
+      - name: Build del portal (bundle + páginas + inventario del Gateway)
+        run: bash build-portal.sh
+      - name: Publicar portal como artifact del build
+        uses: actions/upload-artifact@v4
+        with:
+          name: portal
+          path: portal/

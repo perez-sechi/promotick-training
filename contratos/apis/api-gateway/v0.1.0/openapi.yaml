@@ -1,0 +1,805 @@
+openapi: 3.0.3
+
+info:
+  title: API Gateway — API externa
+  version: 0.1.0
+  description: |
+    La **única superficie pública** de la plataforma de puntos. Todo lo demás
+    (Core de Puntos, Core de Participantes, Core de Programa, Core de Catálogo)
+    vive en una VPC privada sin IP/DNS pública — este Gateway es el único
+    componente con salida a internet, y traduce cada llamada externa en
+    llamadas internas por mTLS hacia los Cores.
+
+    **Quién consume esta API:** sistemas de clientes externos (integraciones
+    server-to-server) autenticados con `client_credentials`. Las webs y admins
+    de la plataforma también pasan por este Gateway, pero con sus propios
+    clients de Keycloak (participantes vía Direct Access Grant desde el BFF;
+    administradores vía Authorization Code federado con **Microsoft Entra ID**).
+
+    **Resolución de tenant para clientes externos:** cada client de
+    `client_credentials` está **vinculado a UN programa** al momento de su alta.
+    El Gateway fabrica el `UIRequest` desde ese vínculo registrado — el cliente
+    externo **no envía** (ni puede enviar) `tenantId`/`programId`: no existe
+    forma de consultar datos de otro programa con un client ajeno.
+
+    **Identificación de participantes:** las integraciones externas identifican
+    al participante por su **documento** (`documentType` + `documentNumber`),
+    la llave natural del negocio — no necesitan conocer los ids internos `prt_*`.
+
+    **Políticas del borde (aplican a todo endpoint):**
+    - Dominio resuelto por **routing TLS/SNI**, nunca por el header `Host` crudo;
+      un `Host` hacia un dominio no registrado responde `421`.
+    - **Rate limiting por client** — al excederlo, `429` con header `Retry-After`.
+    - `X-Correlation-Id` opcional en la entrada: si no viene, el Gateway lo
+      genera y siempre lo devuelve en la respuesta (trazabilidad OpenTelemetry).
+    - Errores en formato **Problem Details (RFC 9457)**.
+
+    **Cómo obtener un token:**
+    ```
+    curl -X POST "https://auth.promotick.com/realms/plataforma/protocol/openid-connect/token" \
+      -d "grant_type=client_credentials" \
+      -d "client_id=<tu-client-id>" \
+      -d "client_secret=<tu-client-secret>" \
+      -d "scope=points:read points:write catalog:read"
+    ```
+
+    **Superficie first-party (webs y admins):** este contrato documenta solo la
+    API externa. Las aplicaciones de la plataforma (Web de Puntos, Web SaaS,
+    Admin de Puntos/Catálogo, Admin SaaS, Consola) consumen **las mismas rutas de
+    los contratos internos de cada Core, proxyadas 1:1** por este Gateway — no
+    existe un contrato duplicado. La matriz de autorización (qué grupo de
+    operaciones puede llamar cada tipo de consumidor) y las operaciones que el
+    Gateway nunca expone están documentadas en el portal interno:
+    *Guías → Gateway: rutas y autorización*.
+
+    **Especificación del `X-UIRequest` (header interno):** este contrato es el
+    dueño del formato — ver el schema `UIRequestClaims` en Components. Es un JWT
+    firmado con la llave del Gateway (ES256, JWKS interno para los Cores),
+    TTL 60 segundos, `jti` único por request (anti-replay). Ningún consumidor
+    externo lo envía ni lo ve: se fabrica aquí y viaja solo por la red privada.
+  contact:
+    name: Equipo Plataforma — Promotick
+  license:
+    name: Propietario — uso bajo acuerdo comercial con Promotick
+    url: https://www.promotick.com
+  x-audience: external
+  x-lifecycle: draft
+
+servers:
+  - url: https://api.puntos.promotick.com/v1
+    description: Superficie pública (única con salida a internet)
+
+tags:
+  - name: points
+    description: Consulta y operación de puntos del participante, identificado por documento
+  - name: catalog
+    description: Consulta del catálogo del programa vinculado al client
+
+security:
+  - externalOAuth: []
+
+paths:
+  /external/points/balance:
+    get:
+      operationId: getExternalBalance
+      tags: [points]
+      summary: Saldo de un participante (por documento)
+      description: |
+        Devuelve el saldo del participante en el programa vinculado al client.
+        El participante se identifica por su documento — el Gateway resuelve
+        internamente el `participantId` contra el Core de Participantes y
+        consulta el Core de Puntos.
+
+        **¿Cómo sabe a qué empresa/programa pertenece la consulta?** Por el
+        **token**: tu client de `client_credentials` quedó vinculado a UN
+        programa al momento de su alta, y el Gateway lo lee del `Bearer` — la
+        request no lleva ningún identificador de empresa/programa, y no existe
+        forma de consultar otro. La respuesta incluye `programId` para que
+        puedas confirmar el contexto.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "https://api.puntos.promotick.com/v1/external/points/balance?documentType=DNI&documentNumber=0912345678" \
+              -H "Authorization: Bearer <access-token>"
+      parameters:
+        - $ref: '#/components/parameters/CorrelationIdOptional'
+        - $ref: '#/components/parameters/DocumentType'
+        - $ref: '#/components/parameters/DocumentNumber'
+      responses:
+        '200':
+          description: Saldo del participante en el programa del client
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExternalBalance'
+              examples:
+                conSaldo:
+                  summary: Participante con saldo activo
+                  value:
+                    programId: "prg_el-tornillo"
+                    documentType: "DNI"
+                    documentNumber: "0912345678"
+                    available: 12500
+                    accrued: 30000
+                    redeemed: 15000
+                    pending: 2000
+                    expired: 500
+                    lastUpdatedAt: "2026-08-15T14:30:00Z"
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /external/points/movements:
+    get:
+      operationId: listExternalMovements
+      tags: [points]
+      summary: Movimientos de un participante (por documento)
+      description: |
+        Historial paginado de movimientos de puntos del participante en el
+        programa del client, filtrable por tipo y rango de fechas.
+
+        **¿Cómo sabe a qué empresa/programa pertenece la consulta?** Por el
+        **token**: tu client de `client_credentials` quedó vinculado a UN
+        programa al momento de su alta, y el Gateway lo lee del `Bearer` — la
+        request no lleva ningún identificador de empresa/programa, y no existe
+        forma de consultar otro. 
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "https://api.puntos.promotick.com/v1/external/points/movements?documentType=DNI&documentNumber=0912345678&from=2026-01-01&to=2026-08-17&page=0&size=20" \
+              -H "Authorization: Bearer <access-token>"
+      parameters:
+        - $ref: '#/components/parameters/CorrelationIdOptional'
+        - $ref: '#/components/parameters/DocumentType'
+        - $ref: '#/components/parameters/DocumentNumber'
+        - name: type
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MovementType'
+        - name: from
+          in: query
+          required: false
+          schema: { type: string, format: date, example: "2026-01-01" }
+        - name: to
+          in: query
+          required: false
+          schema: { type: string, format: date, example: "2026-08-17" }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de movimientos
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MovementPage'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /external/points/accruals:
+    post:
+      operationId: createExternalAccrual
+      tags: [points]
+      summary: Acreditar puntos a un participante
+      description: |
+        Acredita puntos al participante en el programa del client — el caso
+        típico: el sistema del cliente reporta una venta o acción que genera
+        puntos. Requiere scope `points:write`.
+
+        **Idempotencia obligatoria** (`Idempotency-Key`): reintentar con la
+        misma key devuelve el resultado original sin acreditar dos veces.
+
+        **El programa/empresa se determina por el token** (client vinculado a
+        UN programa en su alta) — la request no lleva identificador de programa.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "https://api.puntos.promotick.com/v1/external/points/accruals" \
+              -H "Authorization: Bearer <access-token>" \
+              -H "Idempotency-Key: 7f9c2e10-4b3a-4f6d-9e21-abc123def456" \
+              -H "Content-Type: application/json" \
+              -d '{"documentType":"DNI","documentNumber":"0912345678","points":1000,"reference":{"type":"INVOICE","id":"fac-000123"},"effectiveDate":"2026-08-17"}'
+      parameters:
+        - $ref: '#/components/parameters/CorrelationIdOptional'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExternalAccrualRequest'
+      responses:
+        '201':
+          description: Puntos acreditados.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExternalMovement'
+        '200':
+          description: Repetición idempotente (misma `Idempotency-Key`).
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExternalMovement'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/IdempotencyConflict' }
+        '422':
+          description: Regla de negocio no satisfecha (participante deshabilitado, puntos fuera de rango).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /external/points/redemptions:
+    post:
+      operationId: createExternalRedemption
+      tags: [points]
+      summary: Ejecutar un canje autorizado
+      description: |
+        Debita puntos del participante en el programa del client — para
+        integraciones autorizadas a ejecutar canjes desde sus propios sistemas
+        (ej. canje en tienda física). Requiere scope `points:write`.
+
+        **Idempotencia obligatoria** (`Idempotency-Key`): un reintento nunca
+        produce doble débito. Errores de negocio explícitos: saldo insuficiente
+        (`insufficient-balance`) o participante deshabilitado
+        (`participant-disabled`) → `422`.
+
+        **El programa/empresa se determina por el token** (client vinculado a
+        UN programa en su alta) — la request no lleva identificador de programa.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl -X POST "https://api.puntos.promotick.com/v1/external/points/redemptions" \
+              -H "Authorization: Bearer <access-token>" \
+              -H "Idempotency-Key: 9a1b3c50-1d2e-4f6a-8b21-def456abc123" \
+              -H "Content-Type: application/json" \
+              -d '{"documentType":"DNI","documentNumber":"0912345678","points":4500,"reference":{"type":"ORDER","id":"pos-tienda42-000778"}}'
+      parameters:
+        - $ref: '#/components/parameters/CorrelationIdOptional'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExternalRedemptionRequest'
+      responses:
+        '201':
+          description: Canje registrado; los puntos fueron debitados.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExternalMovement'
+        '200':
+          description: Repetición idempotente (misma `Idempotency-Key`).
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExternalMovement'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/IdempotencyConflict' }
+        '422':
+          description: Saldo insuficiente o participante deshabilitado.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                saldoInsuficiente:
+                  summary: Sin puntos disponibles
+                  value:
+                    type: "https://apis.promotick.com/problems/insufficient-balance"
+                    title: "Saldo insuficiente"
+                    status: 422
+                    detail: "El participante tiene 1200 puntos disponibles; el canje requiere 4500."
+                    instance: "/v1/external/points/redemptions"
+                    correlationId: "c0rr-1234"
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /external/catalogs/{catalogId}/products:
+    get:
+      operationId: listExternalProducts
+      tags: [catalog]
+      summary: Listar productos del catálogo
+      description: >
+        Productos del catálogo indicado, paginados — el Gateway valida que el
+        catálogo pertenezca al programa vinculado al client (un `catalogId`
+        ajeno responde `403`). Requiere scope `catalog:read`.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "https://api.puntos.promotick.com/v1/external/catalogs/cat_el-tornillo_main/products?page=0&size=20" \
+              -H "Authorization: Bearer <access-token>"
+      parameters:
+        - $ref: '#/components/parameters/CorrelationIdOptional'
+        - $ref: '#/components/parameters/CatalogId'
+        - name: categoryId
+          in: query
+          required: false
+          schema: { type: string, example: "ctg_electricas" }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de productos
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductPage'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /external/catalogs/{catalogId}/products/{productId}:
+    get:
+      operationId: getExternalProduct
+      tags: [catalog]
+      summary: Detalle de un producto
+      description: >
+        Ficha del producto (nombre, descripción, puntos, imágenes, stock),
+        validando que el catálogo pertenezca al programa del client.
+      x-codeSamples:
+        - lang: cURL
+          label: Llamada de ejemplo
+          source: |
+            curl "https://api.puntos.promotick.com/v1/external/catalogs/cat_el-tornillo_main/products/prd_taladro_20v" \
+              -H "Authorization: Bearer <access-token>"
+      parameters:
+        - $ref: '#/components/parameters/CorrelationIdOptional'
+        - $ref: '#/components/parameters/CatalogId'
+        - name: productId
+          in: path
+          required: true
+          schema: { type: string, example: "prd_taladro_20v" }
+      responses:
+        '200':
+          description: Detalle del producto
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+components:
+  securitySchemes:
+    externalOAuth:
+      type: oauth2
+      description: >
+        Client Credentials contra Keycloak. Cada client está vinculado a UN
+        programa; los scopes definen qué operaciones puede ejecutar.
+      flows:
+        clientCredentials:
+          tokenUrl: https://auth.promotick.com/realms/plataforma/protocol/openid-connect/token
+          scopes:
+            points:read: Consultar saldo y movimientos
+            points:write: Acreditar puntos y ejecutar canjes
+            catalog:read: Consultar catálogo y productos
+
+  headers:
+    CorrelationId:
+      description: Identificador de correlación de la respuesta (generado por el Gateway si no vino en el request).
+      schema:
+        type: string
+        example: "c0rr-1234"
+
+  parameters:
+    CorrelationIdOptional:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: Opcional — si no se envía, el Gateway lo genera; siempre se devuelve en la respuesta.
+      schema:
+        type: string
+        example: "c0rr-1234"
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >
+        Clave de idempotencia (UUID generado por el llamador). Reintentos con
+        la misma clave y el mismo cuerpo devuelven el resultado original sin
+        repetir el efecto; la misma clave con cuerpo distinto responde `409`.
+      schema:
+        type: string
+        format: uuid
+        example: "7f9c2e10-4b3a-4f6d-9e21-abc123def456"
+    DocumentType:
+      name: documentType
+      in: query
+      required: true
+      description: Tipo de documento de identidad del participante.
+      schema:
+        type: string
+        example: "DNI"
+    DocumentNumber:
+      name: documentNumber
+      in: query
+      required: true
+      description: Número de documento del participante.
+      schema:
+        type: string
+        example: "0912345678"
+    CatalogId:
+      name: catalogId
+      in: path
+      required: true
+      schema:
+        type: string
+        example: "cat_el-tornillo_main"
+    Page:
+      name: page
+      in: query
+      required: false
+      description: Número de página, base 0.
+      schema: { type: integer, minimum: 0, default: 0 }
+    Size:
+      name: size
+      in: query
+      required: false
+      description: Tamaño de página.
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+
+  responses:
+    BadRequest:
+      description: Request malformado (validación sintáctica).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthorized:
+      description: Token ausente, inválido o expirado.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: >
+        El scope no autoriza la operación, o el recurso no pertenece al
+        programa vinculado al client.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: Recurso no encontrado dentro del programa del client (ej. participante no registrado).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    IdempotencyConflict:
+      description: Misma `Idempotency-Key` reutilizada con un cuerpo diferente.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    TooManyRequests:
+      description: Rate limit del client excedido — reintentar después de `Retry-After` segundos.
+      headers:
+        Retry-After:
+          description: Segundos a esperar antes de reintentar.
+          schema: { type: integer, example: 30 }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    InternalError:
+      description: Error interno no manejado.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    Problem:
+      type: object
+      description: Formato estándar de error (Problem Details, RFC 9457 — obsoleta a RFC 7807).
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri
+          example: "https://apis.promotick.com/problems/insufficient-balance"
+        title:
+          type: string
+          example: "Saldo insuficiente"
+        status:
+          type: integer
+          example: 422
+        detail:
+          type: string
+          example: "El participante tiene 1200 puntos disponibles; el canje requiere 4500."
+        instance:
+          type: string
+          format: uri-reference
+          description: URI que identifica la ocurrencia específica del problema.
+          example: "/v1/external/points/redemptions"
+        correlationId:
+          type: string
+          example: "c0rr-1234"
+
+    UIRequestClaims:
+      type: object
+      description: |
+        **INTERNO — documentado aquí porque el Gateway es su emisor.**
+        Claims del JWT `X-UIRequest` que el Gateway fabrica y firma (ES256,
+        llave propia del Gateway con JWKS interno para los Cores) en cada
+        request que reenvía a la red privada. Ningún consumidor externo lo
+        envía ni lo ve. Resuelve el pendiente marcado como "Sprint 4" en la
+        guía de Autenticación y UIRequest.
+      required: [iss, aud, iat, exp, jti, tenantId, programId, catalogId, channel]
+      properties:
+        iss:
+          type: string
+          description: Emisor — siempre el Gateway.
+          example: "https://gateway.promotick.internal"
+        aud:
+          type: string
+          description: Core destino del request (audiencia restringida por salto).
+          example: "core-puntos"
+        iat:
+          type: integer
+          description: Momento de emisión (epoch seconds).
+          example: 1755468000
+        exp:
+          type: integer
+          description: Expiración — TTL de 60 segundos desde iat (un UIRequest no es reutilizable después).
+          example: 1755468060
+        jti:
+          type: string
+          description: Identificador único por request (anti-replay).
+          example: "uir_01j6b8xk2p"
+        tenantId:
+          type: string
+          example: "el-tornillo"
+        programId:
+          type: string
+          example: "prg_el-tornillo"
+        catalogId:
+          type: string
+          example: "cat_el-tornillo_main"
+        participantId:
+          type: string
+          description: Presente solo cuando el llamador es un participante autenticado.
+          example: "prt_8f2c1a"
+        channel:
+          type: string
+          description: Canal que originó el request (auditoría y reglas por canal).
+          enum: [WEB, WEB_SAAS, ADMIN, ADMIN_SAAS, CONSOLA, API_EXTERNA]
+        correlationId:
+          type: string
+          example: "c0rr-1234"
+
+    MovementType:
+      type: string
+      description: Tipos de movimiento de puntos.
+      enum:
+        - CARGA_MANUAL
+        - CANJE_NORMAL
+        - CANJE_MANUAL
+        - ANULACION
+        - VENCIMIENTO
+        - REVERCION_CANJE
+        - REVERCION_CARGA
+
+    ExternalBalance:
+      type: object
+      required: [programId, documentType, documentNumber, available, accrued, redeemed, pending, expired]
+      properties:
+        programId:
+          type: string
+          description: Programa vinculado a tu client — confirma el contexto de la consulta.
+          example: "prg_el-tornillo"
+        documentType:
+          type: string
+          example: "DNI"
+        documentNumber:
+          type: string
+          example: "0912345678"
+        available:
+          type: integer
+          description: Puntos disponibles para canje.
+          example: 12500
+        accrued:
+          type: integer
+          description: Total histórico acumulado.
+          example: 30000
+        redeemed:
+          type: integer
+          description: Total histórico canjeado.
+          example: 15000
+        pending:
+          type: integer
+          description: Puntos por confirmar.
+          example: 2000
+        expired:
+          type: integer
+          description: Puntos vencidos.
+          example: 500
+        lastUpdatedAt:
+          type: string
+          format: date-time
+          example: "2026-08-15T14:30:00Z"
+
+    ExternalMovement:
+      type: object
+      required: [id, type, points, createdAt]
+      properties:
+        id:
+          type: string
+          example: "mov_01j5z3"
+        type:
+          $ref: '#/components/schemas/MovementType'
+        points:
+          type: integer
+          description: Positivo = acreditación, negativo = débito.
+          example: -4500
+        balanceAfter:
+          type: integer
+          description: Saldo disponible resultante.
+          example: 8000
+        reference:
+          $ref: '#/components/schemas/Reference'
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-08-17T10:05:00Z"
+
+    MovementPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExternalMovement'
+        page: { type: integer, example: 0 }
+        size: { type: integer, example: 20 }
+        totalItems: { type: integer, example: 134 }
+        totalPages: { type: integer, example: 7 }
+
+    Reference:
+      type: object
+      description: >
+        Entidad de negocio del sistema externo asociada a la operación.
+        Vocabulario alineado 1:1 con el del Core de Puntos — el registro de
+        vuelos quedó descartado por ahora (decisión 2026-08-18), por eso no
+        existe un tipo FLIGHT.
+      required: [type, id]
+      properties:
+        type:
+          type: string
+          enum: [ORDER, INVOICE, CAMPAIGN, TRAINING, ACTION, OTHER]
+          example: INVOICE
+        id:
+          type: string
+          example: "fac-000123"
+
+    ExternalAccrualRequest:
+      type: object
+      required: [documentType, documentNumber, points, reference]
+      properties:
+        documentType:
+          type: string
+          example: "DNI"
+        documentNumber:
+          type: string
+          example: "0912345678"
+        points:
+          type: integer
+          minimum: 1
+          example: 1000
+        reference:
+          $ref: '#/components/schemas/Reference'
+        effectiveDate:
+          type: string
+          format: date
+          description: Fecha contable de la acumulación (afecta el vencimiento).
+          example: "2026-08-17"
+
+    ExternalRedemptionRequest:
+      type: object
+      required: [documentType, documentNumber, points, reference]
+      properties:
+        documentType:
+          type: string
+          example: "DNI"
+        documentNumber:
+          type: string
+          example: "0912345678"
+        points:
+          type: integer
+          minimum: 1
+          example: 4500
+        reference:
+          $ref: '#/components/schemas/Reference'
+
+    Product:
+      type: object
+      required: [id, catalogId, name, categoryId, points, status]
+      properties:
+        id:
+          type: string
+          example: "prd_taladro_20v"
+        catalogId:
+          type: string
+          example: "cat_el-tornillo_main"
+        name:
+          type: string
+          example: "Taladro percutor 20V"
+        description:
+          type: string
+          example: "Taladro percutor inalámbrico 20V con dos baterías y maletín."
+        categoryId:
+          type: string
+          example: "ctg_electricas"
+        brand:
+          type: string
+          example: "DeWalt"
+        points:
+          type: integer
+          example: 4500
+        status:
+          type: string
+          enum: [ACTIVE, INACTIVE]
+        stock:
+          type: integer
+          example: 25
+        images:
+          type: array
+          items:
+            type: string
+            format: uri
+          example: ["https://assets.promotick.com/prd/taladro-20v.png"]
+
+    ProductPage:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Product'
+        page: { type: integer, example: 0 }
+        size: { type: integer, example: 20 }
+        totalItems: { type: integer, example: 340 }
+        totalPages: { type: integer, example: 17 }
