@@ -111,6 +111,17 @@ ADR-013 (pendiente), así que el Core comprueba sólo el JWT (S-06, N-01):
   controlador no, el build falla (`contract-testing.md` «Red 1», adaptado a Spring).
 - Contract test: cada respuesta de la API se valida contra el contrato con `swagger-request-validator`
   (`contract-testing.md` «Red 2»). El contrato se copia al classpath de pruebas en el build, nunca a mano.
+- El generador entra en el build con la API (plan F4), no con el esqueleto: `dominio`, `aplicacion` y
+  `persistencia` no lo necesitan (S-09).
+
+### 2.7 Pruebas
+
+- `dominio`: Java puro, sin Spring; los dos lados de cada frontera del `pattern` y del `maxLength`.
+- `aplicacion`: `@SpringBootTest` contra H2 con los programas de `src/test/resources/import.sql` (D-11), **sin
+  dobles**: la arquitectura no tiene puertos (`cores/CLAUDE.md`) y la búsqueda por igualdad es parte de lo que se
+  prueba (D-09, CA-06). El único doble es el `@MockitoBean ProgramaRepository` del fallo interno (CA-18).
+- Todas con `@Tag("PLAT-2")` y `@DisplayName("CA-xx · …")` (`.claude/rules/pruebas.md`); un CA con pregunta
+  abierta se prueba con la propuesta y lleva `// duda P-xx`.
 
 ---
 
@@ -154,7 +165,7 @@ ADR-013 (pendiente), así que el Core comprueba sólo el JWT (S-06, N-01):
 |---|---|---|
 | S-01…S-07 | Los del alcance (§3) | S-02 y S-05 salen del contrato; el resto, pendientes |
 | S-08 | Tomcat y el firewall rechazan `%2F`, `//`, `..` y `%2E` con 400 antes del código | Comportamiento por defecto que hay que comprobar en F5; su cuerpo no es Problem sin D-12 |
-| S-09 | El código del generador `spring` compila con Spring Boot 4.1 y Jackson 3 | Versión del plugin sin comprobar (sin red); se ve en F1 |
+| S-09 | El código del generador `spring` compila con Spring Boot 4.1 y Jackson 3 | Versión del plugin sin comprobar; se ve al principio de F4. Boot 4.1.2, Java 25 y los starters del esqueleto, comprobados el 18/11/2026 |
 | S-10 | `swagger-request-validator` funciona con MockMvc de Spring Framework 7 | Sin comprobar; alternativa: validar con `OpenApiInteractionValidator` directamente |
 | S-11 | `127.0.0.1` cumple el patrón y no se rechaza | Es lo que dice el contrato; si se quiere excluir, es un cambio de contrato |
 
@@ -175,7 +186,9 @@ ADR-013 (pendiente), así que el Core comprueba sólo el JWT (S-06, N-01):
 
 - Lo redacta la IA y nadie lo ha revisado: no está «Listo» mientras tenga P-01…P-08 abiertas.
 - Los `type` de todos los CA de error son la propuesta D-04: si P-03 los cambia, cambian CA, `.feature` y tests.
-- CA-04, CA-06, CA-13, CA-16 y CA-17 dependen de una pregunta y llevan `@duda` en el `.feature`.
+- CA-04, CA-06, CA-13, CA-16 y CA-17 dependen de una pregunta y llevan `@duda` en el `.feature` y `// duda P-xx`
+  en su prueba. CA-04 y CA-06 se implementan ya con D-05 y D-09 (plan F3, aprobado el 18/11/2026); si P-01 o P-05
+  responden otra cosa, cambian el CA, el `.feature` y la prueba.
 - P-08 no tiene cifra: no hay CA de rendimiento.
 
 ---
