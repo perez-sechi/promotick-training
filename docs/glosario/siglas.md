@@ -57,7 +57,7 @@ término de negocio.
 | Código | Significa | Sección |
 |---|---|---|
 | Rn | **Requisito de la spec**, sin guion (R1, R2…). Cada uno dice de dónde sale y qué CA lo cubre | §1 |
-| D-xx | **Decisión de diseño** de la spec, pendiente de aprobar. Los alcances y casos las citan como «propuesta D-xx» | §3 |
+| D-xx | **Decisión de diseño** de la spec. Es una propuesta hasta que se aprueba en la revisión; los alcances y casos la citan como «propuesta D-xx» | §3 |
 | N-xx | **No se puede cumplir hoy**: lo que la spec necesita y aún no existe (un schema, una ADR, un servicio) | §4.1 |
 | S-xx | **Supuesto sin verificar**. Sigue la numeración de los supuestos del alcance: si el alcance llega a S-05, la spec empieza en S-06 | §4.2 |
 | C-xx | **Conflicto de la spec** entre dos fuentes. No confundir con los C-Exx de la épica | §4.3 |
@@ -81,7 +81,7 @@ término de negocio.
 
 ## 2. Etiquetas de las pruebas
 
-Definidas en `.claude/rules/pruebas.md` y en la skill `/casos`.
+Definidas en `.claude/rules/pruebas.md`, en la skill `/casos` y, `// duda P-xx`, en la spec y el plan de PLAT-2.
 
 | Etiqueta | Dónde | Significa |
 |---|---|---|
@@ -89,6 +89,7 @@ Definidas en `.claude/rules/pruebas.md` y en la skill `/casos`.
 | `@DisplayName("CA-xx · …")` | Cada test JUnit | El criterio que comprueba el test, en español y en presente |
 | `@PLAT-xx` `@CA-xx` | Escenario Gherkin (`qa/casos/*.feature`) | La historia y el criterio del escenario |
 | `@duda` | Escenario Gherkin o criterio | Depende de una pregunta abierta: el resultado esperado puede cambiar |
+| `// duda P-xx` | Comentario en un test | El test prueba la propuesta de la pregunta abierta P-xx. Si la respuesta es otra, cambian el CA, el `.feature` y el test |
 | `@revisar` | Escenario Gherkin | Su criterio se eliminó del alcance. El escenario no se borra: se revisa |
 
 ## 3. Consumidores del Gateway
