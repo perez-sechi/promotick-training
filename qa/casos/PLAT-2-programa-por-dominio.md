@@ -8,7 +8,8 @@ Spec y plan: `docs/specs/programa-por-dominio/`. Escenarios: `qa/casos/PLAT-2-pr
 > para dirigirla a su tenant y firmar su `X-UIRequest` sin fiarme de nada que mande el navegador.
 
 **Estado:** borrador, pendiente de revisión de QA. Ningún test existe todavía: los nombres de la columna «Tests» son
-la propuesta del plan (F2–F6) y siguen `.claude/rules/pruebas.md` (`@Tag("PLAT-2")`, `@DisplayName("CA-xx · …")`).
+la propuesta del plan (F2–F6) y siguen `.claude/rules/pruebas.md` (`@Tag("PLAT-2")`, sin cero delante, y
+`@DisplayName("CA-xx · …")`). Las pruebas de CA-04 y CA-06 usan la propuesta (D-05, D-09) y llevan `// duda P-xx`.
 «Ahora»: **2026-12-01T10:00:00-05:00**. Salvo que se diga otra cosa, cada petición lleva `tok-gateway` y
 `X-Correlation-Id: c0rr-p2n-01`, sin `X-UIRequest`. `…/` es `https://apis.promotick.com/problems/` (propuesta D-04,
 pregunta P-03 del alcance). Las pruebas de la API validan además la respuesta contra el contrato (CA-19).
@@ -39,7 +40,8 @@ pregunta P-03 del alcance). Las pruebas de la API validan además la respuesta c
 
 Todo es inventado (`base/CLAUDE.md`). Se suman a los de `qa/casos/datos-sinteticos.md` (`prg_bim`,
 `prg_el-tornillo`, `prt_sint01`) sin chocar con ellos: el prefijo `p2n` es de esta historia. Viven sólo en
-`cores/core-programa/src/test/resources/` (D-11). `a{63}` son 63 letras `a` seguidas.
+`cores/core-programa/src/test/resources/import.sql` (D-11), cargados en H2: las pruebas del servicio y de la API los
+leen de ahí, sin dobles; el único doble es el de CA-18. `a{63}` son 63 letras `a` seguidas.
 
 ### Programas
 
@@ -58,7 +60,7 @@ Todo es inventado (`base/CLAUDE.md`). Se suman a los de `qa/casos/datos-sintetic
 | `p2n99.puntos.promotick.com` | 26 | CA-05, CA-17 |
 | `www.bim.puntos.promotick.com`, `puntos.promotick.com` | 28, 20 | CA-06 |
 | `D253` = `a{63}.b{63}.c{63}.d{49}.example.com` | 253 | CA-09, en el límite |
-| `a.example.com`, `p2n--x.example.com`, `127.0.0.1` | 13, 18, 9 | CA-10, lado válido |
+| `a.example.com`, `p2n--x.example.com`, `127.0.0.1` | 13, 18, 9 | CA-10, lado válido (tres de los nueve) |
 
 ### Entradas que no cumplen el contrato (→ 400)
 
@@ -66,8 +68,8 @@ Todo es inventado (`base/CLAUDE.md`). Se suman a los de `qa/casos/datos-sintetic
 |---|---|---|
 | `a{64}.puntos.promotick.com` | Etiqueta de 64 (`pattern`) | CA-08 |
 | `D254` = `a{63}.b{63}.c{63}.d{50}.example.com` | 254 caracteres (`maxLength`); el `pattern` sí lo cumple | CA-09 |
-| `localhost`, `-p2n.example.com`, `p2n-.example.com`, `p2n_x.example.com`, `p2n..example.com`, `.p2n.example.com` | Una sola etiqueta, guion al borde, `_`, etiqueta vacía | CA-10 |
-| `BIM.puntos.promotick.com`, `bim.puntos.promotick.com.`, `bim.puntos.promotick.com:443`, `https:bim.puntos.promotick.com` | Mayúsculas, punto final, puerto, esquema | CA-11 |
+| `localhost`, `-p2n.example.com`, `p2n-.example.com`, `p2n_x.example.com`, `p2n..example.com`, `.p2n.example.com` | Una sola etiqueta, guion al borde, `_`, etiqueta vacía | CA-10, lado no válido (seis de los nueve) |
+| `BIM.puntos.promotick.com`, `bim.puntos.promotick.com.`, `bim.puntos.promotick.com:443`, `https:bim.puntos.promotick.com` | Mayúsculas, punto final, puerto, esquema | CA-11 (contraste válido: `bim.puntos.promotick.com`) |
 | `bim%2Epuntos.promotick.com`, `%62im.puntos.promotick.com`, `b%C3%ADm.example.com` | Caracteres codificados | CA-12 |
 | `/api/v1/domains/bim.puntos.promotick.com/admin/program`, `/api/v1/domains/https://bim.puntos.promotick.com/program`, `/api/v1/domains/bim.puntos.promotick.com%2Fx/program`, `/api/v1/domains/../programs/prg_bim` | Segmentos de más, barra codificada, `..` (se envían tal cual) | CA-13 |
 
