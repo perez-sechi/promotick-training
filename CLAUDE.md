@@ -17,12 +17,14 @@
 - Fuentes, por orden: las ADR y los contratos; el alcance y la spec de la historia (con sus decisiones «a
   aprobar»); los CA-xx de `qa/casos/PLAT-*.md`. Lo que Bim haga distinto es un conflicto de la épica (§5), no una
   regla. Si algo no está ahí, pregunta: no lo inventes.
+- Vocabulario: los términos de negocio en `docs/glosario/README.md` y las siglas y códigos de la documentación
+  (CA-xx, P-Exx, S-xx, prefijos de los ids…) en `docs/glosario/siglas.md`. Un término nuevo entra en el mismo PR.
 - Los Cores se construyen en Spring Boot 4.1 · Java 25, con la arquitectura del piloto (`cores/CLAUDE.md`). En
   funcionalidades nuevas, sigue esa arquitectura antes de proponer otra. `README.md` y `docs/contract-testing.md`
   dicen Quarkus: no los corrijas, es la pregunta P-E01 de la épica.
 - Sólo se despliega la web estática de `src/index.html` (`README.md:46-60`); los Cores no (fuera de alcance).
 - La app de niveles (épica PIL-1: `backend/`, `frontend/`, `e2e/`) se retiró el 17/11/2026; sigue en el historial
-  de git (commit `d79c2cf`) y en las ramas `lab3/*`…`lab5/*`.
+  de git (commit `d79c2cf`).
 
 ## Estructura
 - `apis/{api}/v0.1.0/openapi.yaml`: los contratos de las cinco APIs, fuente de verdad. Reglas en `apis/CLAUDE.md`.
@@ -34,6 +36,8 @@
 - `docs/contract-testing.md`: cómo el código se ata al contrato (interfaces generadas y contract tests).
 - `docs/alcance/`: épica y alcances (plantilla `_plantilla.md`; revísalos con `/alcance`). `docs/specs/<modulo>/`:
   spec y plan. `docs/referencia/`: la aplicación de referencia. `docs/ia/`: diagnóstico y política de uso.
+- `docs/glosario/`: glosario de términos de negocio (`README.md`) y siglas y códigos de la documentación
+  (`siglas.md`).
 - `qa/casos/`: criterios CA-xx, escenarios Gherkin (`/casos`) y datos sintéticos.
 - `src/`, `build.py`, `ci/`, `Jenkinsfile`: web estática y su despliegue al sandbox.
 - `.github/`: CI de GitHub Actions y plantilla de PR de los contratos. El repositorio vive en Bitbucket y Jenkins no

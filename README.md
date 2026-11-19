@@ -23,6 +23,7 @@ docs/alcance/, docs/specs/       Épica PLAT-1, alcances, specs y planes de las 
 qa/casos/                        Criterios de aceptación CA-xx y escenarios Gherkin
 docs/referencia/                 Aplicación cliente de referencia (Bim Beneficios)
 docs/ia/                         Diagnóstico y política de uso de la IA
+docs/glosario/                   Glosario de términos de negocio y siglas de la documentación
 src/, build.py, ci/, Jenkinsfile Web estática del sandbox y su despliegue
 ```
 
