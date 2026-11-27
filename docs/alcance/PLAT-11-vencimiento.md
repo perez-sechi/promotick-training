@@ -11,7 +11,7 @@
 **Fuentes:** core-puntos `getExpirationPolicy`, `updateExpirationPolicy`, `createJobRun` (`jobType`
 `POINTS_EXPIRATION`), `listJobRuns` y `getJobRun`; la épica [`PLAT-1-epica.md`](PLAT-1-epica.md) (C-E05, P-E07);
 Bim, «Reglas del negocio › Puntos y niveles» y «Plataforma en AWS › Tarea programada». Borrador de la IA: lo revisa
-y aprueba una persona (`base/CLAUDE.md`).
+y aprueba una persona (`../../../claude-promotick/base/CLAUDE.md`).
 
 ---
 

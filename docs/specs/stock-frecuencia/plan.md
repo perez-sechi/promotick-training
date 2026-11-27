@@ -1,6 +1,6 @@
 # Plan · PLAT-15 · Controlar el stock y la frecuencia de canje de un beneficio
 
-**Estado:** borrador, pendiente de revisión. La IA lo propone y una persona lo revisa y aprueba (`base/CLAUDE.md`).
+**Estado:** borrador, pendiente de revisión. La IA lo propone y una persona lo revisa y aprueba (`../../../../claude-promotick/base/CLAUDE.md`).
 Sin plan aprobado no se crea el Core (`cores/CLAUDE.md`).
 **Parte de:** `docs/specs/stock-frecuencia/spec.md` (R1–R14, D-01–D-11, N-01–N-05, S-01–S-13, C-01–C-07).
 **Rama:** la de la célula 3 (hoy `feat/plataforma-core`). Un commit por fase, para poder revertir cada una (§6).
@@ -232,7 +232,7 @@ para `decrementStock` y `restoreStock` (D-07), sólo cuando P-08 diga qué dato 
 - `qa/casos/PLAT-15-stock-frecuencia.md`: la columna «Tests» pasa de «pendiente» al nombre real de cada prueba.
 - La skill `hecho` no encuentra ningún CA sin prueba salvo los `@duda` con su pregunta abierta.
 
-**Hecho cuando:** `./mvnw test` en verde, la tabla de casos al día y una persona revisa y aprueba (`base/CLAUDE.md`).
+**Hecho cuando:** `./mvnw test` en verde, la tabla de casos al día y una persona revisa y aprueba (`../../../../claude-promotick/base/CLAUDE.md`).
 
 ---
 
@@ -267,7 +267,7 @@ para `decrementStock` y `restoreStock` (D-07), sólo cuando P-08 diga qué dato 
 |---|---|
 | `apis/`, `adrs/` | Sólo cambia por PR con `.github/PULL_REQUEST_TEMPLATE.md` («Regla de oro» de `contract-testing.md`). Si un contract test falla, se corrige el código |
 | `Jenkinsfile`, `ci/`, `build.py`, `src/` | Zonas prohibidas: un push a `main` despliega en DEV002 (`CLAUDE.md`) |
-| `base/` | Sólo por pull request (`base/CLAUDE.md`) |
+| `base/` | Sólo por pull request (`../../../../claude-promotick/base/CLAUDE.md`) |
 | `docs/alcance/PLAT-1-epica.md`, `qa/casos/datos-sinteticos.md` | Comunes a la épica; los cambios que propone esta historia van a revisión (spec §5) |
 | `cores/core-programa/`, `cores/core-puntos/` | Son de las células 1 y 2 |
 | `cores/CLAUDE.md` | Reglas de todos los Cores; un cambio se acuerda entre células |

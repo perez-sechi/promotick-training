@@ -1,6 +1,6 @@
 # Especificación · PLAT-15 · Controlar el stock y la frecuencia de canje de un beneficio
 
-**Estado:** borrador, pendiente de revisión. La IA lo propone y una persona lo revisa y aprueba (`base/CLAUDE.md`).
+**Estado:** borrador, pendiente de revisión. La IA lo propone y una persona lo revisa y aprueba (`../../../../claude-promotick/base/CLAUDE.md`).
 **Historia:** PLAT-15 (clave provisional, épica P-E10) · **Épica:** PLAT-1 · **Core:** `core-catalogo`.
 **Fuente:** `docs/alcance/PLAT-15-stock-frecuencia.md`. Rutas relativas a la raíz del repositorio; `…/catalogo/` es
 `cores/core-catalogo/src/main/java/com/promotick/plataforma/catalogo/`.
@@ -131,7 +131,7 @@ cupo). Si cuentan unidades (P-03), se suma `cantidad` en vez de contar filas. Í
   producto inexistentes en el tenant, 404 (T-05, S-01).
 - `decrementStock` y `restoreStock` (`SRV`): sólo la identidad de servicio del orquestador (D-07, bloqueada por P-08),
   como la capa 4 de `uirequest.html` para `getProgramByDomain`. 403 en otro caso («el scope no autoriza», contrato).
-- Llaves de prueba generadas al arrancar las pruebas; ninguna en el repositorio (`base/CLAUDE.md`).
+- Llaves de prueba generadas al arrancar las pruebas; ninguna en el repositorio (`../../../../claude-promotick/base/CLAUDE.md`).
 
 ### 2.7 Caché
 

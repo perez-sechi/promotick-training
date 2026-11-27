@@ -1,6 +1,6 @@
 # Plan · PLAT-7 · Acreditar puntos por un hecho de negocio
 
-**Estado:** borrador, pendiente de revisión. La IA lo propone y una persona lo revisa y aprueba (`base/CLAUDE.md`).
+**Estado:** borrador, pendiente de revisión. La IA lo propone y una persona lo revisa y aprueba (`../../../../claude-promotick/base/CLAUDE.md`).
 Sin plan aprobado no se crea el Core (`cores/CLAUDE.md`).
 **Parte de:** `docs/specs/acreditar-puntos/spec.md` (R1–R14, D-01–D-16, N-01–N-05, S-01–S-10, C-01–C-14) y de los
 CA-01…CA-20 de `docs/alcance/PLAT-7-acreditar-puntos.md`.
@@ -230,7 +230,7 @@ intermitente).
 - `docs/specs/acreditar-puntos/spec.md`: las D aprobadas pasan a «Firme», con quién y cuándo.
 
 **Hecho cuando:** `./mvnw test` en verde desde `CP`, la skill `hecho` no encuentra ningún CA-01…CA-20 sin prueba, los
-`@duda` que queden tienen su pregunta abierta en el alcance, y una persona revisa y aprueba (`base/CLAUDE.md`).
+`@duda` que queden tienen su pregunta abierta en el alcance, y una persona revisa y aprueba (`../../../../claude-promotick/base/CLAUDE.md`).
 
 ---
 
@@ -267,7 +267,7 @@ intermitente).
 |---|---|
 | `apis/`, `adrs/` | El contrato sólo cambia por PR con su checklist (`contract-testing.md` «Regla de oro»). Si un contract test falla, se corrige el código |
 | `Jenkinsfile`, `ci/`, `build.py`, `src/` | Zonas prohibidas: un push a `main` despliega en DEV002 (`CLAUDE.md`) |
-| `base/` | Sólo por pull request (`base/CLAUDE.md`) |
+| `base/` | Sólo por pull request (`../../../../claude-promotick/base/CLAUDE.md`) |
 | `docs/alcance/PLAT-1-epica.md`, `qa/casos/datos-sinteticos.md`, `cores/CLAUDE.md` | Compartidos por las tres células: un cambio se propone, no se hace desde esta historia |
 | `cores/core-programa/`, `cores/core-catalogo/` | Los construyen las células 1 y 3 |
 | Generados: `CP/target/` (también `target/generated-sources/openapi/`) | `.gitignore`; la interfaz se regenera en cada build |

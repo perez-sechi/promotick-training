@@ -10,7 +10,7 @@
 
 **Fuentes:** ningún contrato tiene esta capacidad. La épica [`PLAT-1-epica.md`](PLAT-1-epica.md) (C-E03, P-E03);
 ADR-018; Bim, «Alcance › El modelo del negocio» (Nivel), «Reglas del negocio › Puntos y niveles» y «Reglas del
-negocio › Canje». Borrador de la IA: lo revisa y aprueba una persona (`base/CLAUDE.md`).
+negocio › Canje». Borrador de la IA: lo revisa y aprueba una persona (`../../../claude-promotick/base/CLAUDE.md`).
 
 ---
 

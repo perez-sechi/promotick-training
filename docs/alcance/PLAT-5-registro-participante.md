@@ -12,7 +12,7 @@
 `getParticipant`, `getMyProfile`, `listParticipants`), ADR-018, ADR-019 (sólo el núcleo inmutable),
 `gateway-autorizacion.html`, `uirequest.html` y la aplicación de referencia («El modelo del negocio», «Contratos de
 integración», «El Admin, por área › Catálogo y contenido»). Borrador propuesto por la IA: lo revisa y aprueba una
-persona (`base/CLAUDE.md`).
+persona (`../../../claude-promotick/base/CLAUDE.md`).
 
 ---
 

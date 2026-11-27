@@ -12,7 +12,7 @@
 schemas `AccrualRequest`, `Reference`, `Movement`, `BatchAccepted`, `BatchStatus`), `API-STYLE-GUIDE.md` «Cargas
 masivas», `admin-cobertura.html`, `gateway-rutas.html` y la aplicación de referencia («Reglas del negocio › Puntos y
 niveles», «Contratos de integración», «El Admin, por área › Cargas en Excel», «Plataforma en AWS»). Borrador propuesto
-por la IA: lo revisa y aprueba una persona (`base/CLAUDE.md`).
+por la IA: lo revisa y aprueba una persona (`../../../claude-promotick/base/CLAUDE.md`).
 
 ---
 

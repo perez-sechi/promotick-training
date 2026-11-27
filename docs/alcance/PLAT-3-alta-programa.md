@@ -11,7 +11,7 @@
 **Fuentes:** `apis/core-programa/v0.1.0/openapi.yaml` (`createProgram`, `getProgram`, `listPrograms`,
 `changeProgramStatus`), ADR-001, ADR-006, ADR-012, ADR-014, ADR-018, las guías `convenciones.html` y
 `gateway-autorizacion.html`, y la aplicación de referencia («Alcance», «Contratos de integración», «Lo que falta»).
-Borrador propuesto por la IA: lo revisa y aprueba una persona (`base/CLAUDE.md`).
+Borrador propuesto por la IA: lo revisa y aprueba una persona (`../../../claude-promotick/base/CLAUDE.md`).
 
 ---
 

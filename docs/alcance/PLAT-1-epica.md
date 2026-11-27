@@ -1,6 +1,6 @@
 # PLAT-1 · Plataforma Core de Puntos para aplicaciones cliente · mapa de historias
 
-**Estado:** borrador. La IA separa la épica en historias y una persona las revisa y aprueba (`base/CLAUDE.md`).
+**Estado:** borrador. La IA separa la épica en historias y una persona las revisa y aprueba (`../../../claude-promotick/base/CLAUDE.md`).
 **Claves:** PLAT-1 (épica) y PLAT-2…PLAT-20 (historias) son **provisionales**; se sustituyen por las de Jira (P-E10).
 **Fuentes, por orden:**
 1. Las decisiones de arquitectura: `adrs/ADR-001.md` … `ADR-020.md`.

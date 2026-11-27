@@ -49,7 +49,7 @@ Las pruebas están **pendientes** (plan, F3–F8); clase con `@Tag("PLAT-15")` y
 
 ## Datos sintéticos
 
-Todo es inventado (`base/CLAUDE.md`). Reutiliza de `qa/casos/datos-sinteticos.md` los programas `prg_bim` y
+Todo es inventado (`../../../claude-promotick/base/CLAUDE.md`). Reutiliza de `qa/casos/datos-sinteticos.md` los programas `prg_bim` y
 `prg_el-tornillo`, los catálogos `cat_bim_main` y `cat_el-tornillo_main` y los participantes `prt_sint01` y
 `prt_sint02`. Los ids nuevos llevan `p15` para no chocar con los de la base común. En las pruebas se cargan con
 `cores/core-catalogo/src/test/resources/datos-plat15.sql` (plan, F4).

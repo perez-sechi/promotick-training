@@ -52,6 +52,6 @@
 - Base de datos: H2 en memoria, como el backend de niveles; PostgreSQL compartido (ADR-002) cuando haya entorno.
   (propuesta: cada plan lo confirma)
 - Sólo datos sintéticos; ninguna llave ni secreto en el repositorio: la llave ES256 de las pruebas se genera al
-  arrancarlas. (`base/CLAUDE.md`)
+  arrancarlas. (`../../claude-promotick/base/CLAUDE.md`)
 ## Pruebas
 - `./mvnw test` desde la carpeta del Core, una sola pasada. Nombres y etiquetas: `../.claude/rules/pruebas.md`.

@@ -151,7 +151,7 @@ _Lo escribe: QA · Lo usa: Desarrollo · QA_
 
 Base común: `qa/casos/datos-sinteticos.md` (`prg_bim`, `prg_el-tornillo`, sus catálogos, `prt_sint01`, `prt_sint02`,
 `prt_sint03`, `prt_sint51`). «Ahora» = **2026-12-01T10:00:00-05:00**. Todo sintético: el secreto de cada client y la
-llave de los tokens se generan al arrancar la prueba; nunca en el repositorio (`base/CLAUDE.md`).
+llave de los tokens se generan al arrancar la prueba; nunca en el repositorio (`../../../claude-promotick/base/CLAUDE.md`).
 
 | Client | Programa | Scopes | Para qué |
 |--------|----------|--------|----------|

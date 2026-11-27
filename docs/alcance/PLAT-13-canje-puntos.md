@@ -10,7 +10,7 @@
 
 **Fuentes:** core-puntos `createRedemption`, `getRedemption`, `listRedemptions`, `reverseRedemption` y
 `getRedemptionItems`; la épica [`PLAT-1-epica.md`](PLAT-1-epica.md) (C-E04, C-E06, C-E14; P-E04); Bim, «Reglas del
-negocio › Canje». Borrador de la IA: lo revisa y aprueba una persona (`base/CLAUDE.md`).
+negocio › Canje». Borrador de la IA: lo revisa y aprueba una persona (`../../../claude-promotick/base/CLAUDE.md`).
 
 ---
 

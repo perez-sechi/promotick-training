@@ -1,6 +1,6 @@
 # Datos sintéticos · base común de la épica PLAT-1
 
-Todo es inventado: ningún dato de un cliente, un participante o una credencial reales (`base/CLAUDE.md`). Esta es
+Todo es inventado: ningún dato de un cliente, un participante o una credencial reales (`../../../claude-promotick/base/CLAUDE.md`). Esta es
 la base que comparten las historias; cada historia añade los suyos en la sección «Datos sintéticos» de su fichero
 `qa/casos/PLAT-xx-*.md`, con ids que no choquen con los de aquí.
 

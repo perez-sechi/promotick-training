@@ -9,7 +9,7 @@
 
 **Fuentes:** core-puntos `getBalance` y api-gateway `getExternalBalance`; la épica
 [`PLAT-1-epica.md`](PLAT-1-epica.md); Bim, «Alcance › El recorrido del participante» y «Reglas del negocio › Puntos
-y niveles». Borrador de la IA: lo revisa y aprueba una persona (`base/CLAUDE.md`).
+y niveles». Borrador de la IA: lo revisa y aprueba una persona (`../../../claude-promotick/base/CLAUDE.md`).
 
 ---
 

@@ -1,6 +1,6 @@
 # PLAT-7 · Acreditar puntos por un hecho de negocio · casos
 
-**Estado:** borrador. La IA lo propone; QA lo revisa y una persona lo aprueba (`base/CLAUDE.md`).
+**Estado:** borrador. La IA lo propone; QA lo revisa y una persona lo aprueba (`../../../claude-promotick/base/CLAUDE.md`).
 **Alcance:** [`docs/alcance/PLAT-7-acreditar-puntos.md`](../../docs/alcance/PLAT-7-acreditar-puntos.md) ·
 **Escenarios:** [`PLAT-7-acreditar-puntos.feature`](PLAT-7-acreditar-puntos.feature) ·
 **Spec y plan:** [`docs/specs/acreditar-puntos/`](../../docs/specs/acreditar-puntos/spec.md).
@@ -39,7 +39,7 @@ propuesta del plan, **pendiente**. Salvo que se diga otra cosa: U-01, `Authoriza
 
 ## Datos sintéticos
 
-Todo inventado (`base/CLAUDE.md`). Se suman a los de [`datos-sinteticos.md`](datos-sinteticos.md), de donde salen
+Todo inventado (`../../../claude-promotick/base/CLAUDE.md`). Se suman a los de [`datos-sinteticos.md`](datos-sinteticos.md), de donde salen
 `prg_bim`, `prg_el-tornillo`, `prt_sint01`, `prt_sint03`, `prt_sint04`, `prt_sint05`, `prt_sint51` y `prt_sint99`.
 Ningún id de aquí está allí. En las pruebas, los participantes los da el doble `ParticipantesSinteticos` y las
 cuentas y movimientos, `CP/src/test/resources/datos/PLAT-7.sql` (plan F2).

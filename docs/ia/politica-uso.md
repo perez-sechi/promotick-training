@@ -1,7 +1,7 @@
 # Política de uso de la IA generativa en proyectos de desarrollo
 
 > **Borrador v0 para revisión del equipo. Aún no está aprobada.**
-> Las normas salen de la capa de empresa ([`base/CLAUDE.md`](../../base/CLAUDE.md)), del
+> Las normas salen de la capa de empresa ([`../../../claude-promotick/base/CLAUDE.md`](../../../claude-promotick/base/CLAUDE.md)), del
 > [`CLAUDE.md`](../../CLAUDE.md) del proyecto piloto y de la tabla de reglas v0 de la formación. Lo que esas
 > fuentes no resuelven aparece en [§9 Pendiente de validar](#9-pendiente-de-validar).
 
@@ -119,7 +119,7 @@ que le corresponde:
 
 | Si la corrección afecta a… | Va a… |
 |---|---|
-| Toda la empresa | `base/CLAUDE.md` del repositorio de empresa (`claude-promotick`) |
+| Toda la empresa | `../../../claude-promotick/base/CLAUDE.md` del repositorio de empresa (`claude-promotick`) |
 | El proyecto | `CLAUDE.md` del proyecto |
 | Una carpeta o un tipo de fichero (p. ej. las pruebas) | `.claude/rules/*.md`, con sus `paths` |
 | Un procedimiento que se repite | Una skill del plugin `promotick-base` |
@@ -166,7 +166,7 @@ que le corresponde:
    repite a nivel de empresa los `deny` del proyecto).
 6. **`claude-equipo` frente a `claude-promotick`.** La tabla habla de `claude-equipo`; el repositorio de
    empresa de Promotick es `claude-promotick`. Unificar el nombre.
-7. **Capa de empresa desalineada.** El `base/CLAUDE.md` del piloto añade la línea sobre microservicios, i18n y
+7. **Capa de empresa desalineada.** El `../../../claude-promotick/base/CLAUDE.md` del piloto añade la línea sobre microservicios, i18n y
    micro frontends, pero el `CLAUDE.md` del proyecto importa el de `claude-promotick`, que no la tiene.
    Llevarla allí por pull request o quitarla de la copia.
 8. **Pruebas en Jenkins (sesión 04).** Hoy Jenkins no ejecuta pruebas: compila y despliega la web estática
@@ -191,7 +191,7 @@ que le corresponde:
 
 ## Fuentes
 
-- Capa de empresa: [`base/CLAUDE.md`](../../base/CLAUDE.md).
+- Capa de empresa: [`../../../claude-promotick/base/CLAUDE.md`](../../../claude-promotick/base/CLAUDE.md).
 - Proyecto: [`CLAUDE.md`](../../CLAUDE.md), [`README.md`](../../README.md) y [`docs/ia/README.md`](README.md).
 - Diagnóstico de la formación: [`docs/ia/diagnostico.md`](diagnostico.md).
 - Configuración del agente: [`.claude/settings.json`](../../.claude/settings.json),

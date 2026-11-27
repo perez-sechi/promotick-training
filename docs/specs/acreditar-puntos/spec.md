@@ -1,6 +1,6 @@
 # Especificación · PLAT-7 · Acreditar puntos por un hecho de negocio
 
-**Estado:** borrador, pendiente de revisión. La IA lo propone y una persona lo revisa y aprueba (`base/CLAUDE.md`).
+**Estado:** borrador, pendiente de revisión. La IA lo propone y una persona lo revisa y aprueba (`../../../../claude-promotick/base/CLAUDE.md`).
 **Historia:** PLAT-7 · **Épica:** PLAT-1 «Plataforma Core de Puntos para aplicaciones cliente».
 **Fuente:** `docs/alcance/PLAT-7-acreditar-puntos.md` (CA-01…CA-20, S-01…S-05, P-01…P-13). Las rutas son relativas a
 la raíz del repositorio; `…/puntos/` es `cores/core-puntos/src/main/java/com/promotick/plataforma/puntos/`.

@@ -10,7 +10,7 @@
 **Fuentes:** core-puntos `listMovements` y api-gateway `listExternalMovements`; la épica
 [`PLAT-1-epica.md`](PLAT-1-epica.md); Bim, módulo `participante` de la Api («Las apps por dentro»,
 `POST /api/points/movements») y «Contratos de integración». Borrador de la IA: lo revisa y aprueba una persona
-(`base/CLAUDE.md`).
+(`../../../claude-promotick/base/CLAUDE.md`).
 
 ---
 

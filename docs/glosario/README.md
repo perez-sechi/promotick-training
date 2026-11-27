@@ -1,6 +1,6 @@
 # Glosario de términos de negocio · Plataforma Core de Puntos
 
-**Estado:** borrador. La IA lo propone y una persona lo revisa y aprueba (`base/CLAUDE.md`).
+**Estado:** borrador. La IA lo propone y una persona lo revisa y aprueba (`../../../claude-promotick/base/CLAUDE.md`).
 **Fecha:** 2026-11-19.
 **Fuentes, por orden** (las de la épica): las ADR (`adrs/`), los contratos (`apis/{api}/v0.1.0/openapi.yaml`),
 `API-STYLE-GUIDE.md` y las guías del portal (`portal/guias/`), la épica y los alcances (`docs/alcance/`) y, al final,

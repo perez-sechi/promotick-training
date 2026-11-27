@@ -1,6 +1,6 @@
 # Especificación · PLAT-2 · Resolver el programa al que pertenece un dominio
 
-**Estado:** borrador, pendiente de revisión. La IA lo propone y una persona lo revisa y aprueba (`base/CLAUDE.md`).
+**Estado:** borrador, pendiente de revisión. La IA lo propone y una persona lo revisa y aprueba (`../../../../claude-promotick/base/CLAUDE.md`).
 **Historia:** PLAT-2 (★ célula 1) · **Épica:** PLAT-1 · **Core:** `core-programa` · **Operación:** `getProgramByDomain`.
 **Fuentes, por orden** (`CLAUDE.md`): ADR-001, ADR-004 y el contrato `apis/core-programa/v0.1.0/openapi.yaml`;
 el alcance `docs/alcance/PLAT-2-programa-por-dominio.md`; los casos `qa/casos/PLAT-2-programa-por-dominio.md`.

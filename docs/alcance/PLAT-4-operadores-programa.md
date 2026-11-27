@@ -12,7 +12,7 @@
 `company-users`: `inviteCompanyUser`, `listUserInvitations`, `revokeUserInvitation`, `listCompanyUsers`,
 `updateCompanyUser`), ADR-005, ADR-012, ADR-020, `gateway-autorizacion.html` y la aplicación de referencia («El Admin,
 por área › Ingreso y permisos», «Vista general › Quién entra y cómo», «Seguridad › Admin»). Borrador propuesto por la
-IA: lo revisa y aprueba una persona (`base/CLAUDE.md`).
+IA: lo revisa y aprueba una persona (`../../../claude-promotick/base/CLAUDE.md`).
 
 ---
 

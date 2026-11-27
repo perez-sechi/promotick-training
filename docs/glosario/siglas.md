@@ -1,6 +1,6 @@
 # Siglas y códigos de la documentación · Plataforma Core de Puntos
 
-**Estado:** borrador. La IA lo propone y una persona lo revisa y aprueba (`base/CLAUDE.md`).
+**Estado:** borrador. La IA lo propone y una persona lo revisa y aprueba (`../../../claude-promotick/base/CLAUDE.md`).
 **Fecha:** 2026-11-19.
 **Complementa a:** el [glosario de términos de negocio](README.md). Aquí están las siglas y los códigos que usan la
 épica, los alcances, las specs, los planes, los casos de prueba, las ADR y los contratos; allí, lo que significa cada

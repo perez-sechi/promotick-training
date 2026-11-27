@@ -11,7 +11,7 @@
 - Quién decidió queda escrito: «RESUELTO por el usuario (AAAA-MM-DD)». (`ADR-005.md`, `ADR-012.md`)
 ## Reglas
 - La IA puede redactar una ADR en «Pendiente — con propuesta»; nunca la marca «Aceptada» ni «Resuelta»: lo decide
-  una persona. (`../base/CLAUDE.md`)
+  una persona. (`../../claude-promotick/base/CLAUDE.md`)
 - Una decisión tomada no se reescribe: se crea otra que la reemplaza, y la anterior pasa a «Reemplazada por
   ADR-NNN». (`ADR-017.md`, `ADR-018.md`)
 - Si la decisión cambia contratos, cita el contrato y el tag u operación afectados. (`ADR-019.md`, `ADR-020.md`)

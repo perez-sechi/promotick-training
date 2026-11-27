@@ -9,7 +9,7 @@
 
 Historia de arranque (★) de la célula 1, en `core-programa`. Operación del contrato: `getProgramByDomain`
 (`GET /api/v1/domains/{domain}/program`, `apis/core-programa/v0.1.0/openapi.yaml`). La IA redacta este
-alcance y una persona lo revisa y aprueba (`base/CLAUDE.md`).
+alcance y una persona lo revisa y aprueba (`../../../claude-promotick/base/CLAUDE.md`).
 
 ---
 

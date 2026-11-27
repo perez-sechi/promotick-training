@@ -1,6 +1,6 @@
 # Plan · PLAT-2 · Resolver el programa al que pertenece un dominio
 
-**Estado:** borrador, pendiente de revisión. La IA lo propone y una persona lo revisa y aprueba (`base/CLAUDE.md`).
+**Estado:** borrador, pendiente de revisión. La IA lo propone y una persona lo revisa y aprueba (`../../../../claude-promotick/base/CLAUDE.md`).
 Sin plan aprobado no se crea el Core (`cores/CLAUDE.md`). **F1, F2 y F3 aprobadas para empezar** el 18/11/2026
 (Carlos I. Pérez-Sechi), con las propuestas D-05 y D-09 para CA-04 y CA-06; P-01 y P-05 siguen abiertas. F4–F6,
 sin aprobar.
@@ -266,7 +266,7 @@ contexto de las demás; `ProgramaRepository` con `@MockitoBean` que lanza `DataA
 - `qa/casos/PLAT-2-programa-por-dominio.md`: columna «Tests» con las pruebas de F2–F6 (quitar «pendiente»).
 
 **Hecho cuando:** `./mvnw test` en verde, la skill `hecho` no encuentra ningún CA-01…CA-19 sin prueba y una
-persona revisa y aprueba (`base/CLAUDE.md`).
+persona revisa y aprueba (`../../../../claude-promotick/base/CLAUDE.md`).
 
 ---
 
@@ -302,7 +302,7 @@ persona revisa y aprueba (`base/CLAUDE.md`).
 |---|---|
 | `apis/`, `adrs/` | Sólo cambia por su flujo de PR (`CLAUDE.md`). Si P-03 decide documentar los `type`, es otro PR. |
 | `Jenkinsfile`, `ci/`, `build.py`, `src/` | Un push a `main` despliega en DEV002 (`CLAUDE.md`). Los Cores no se despliegan. |
-| `base/` | Sólo por pull request (`base/CLAUDE.md`). |
+| `base/` | Sólo por pull request (`../../../../claude-promotick/base/CLAUDE.md`). |
 | `docs/referencia/` | El documento de Bim tal como llegó (`CLAUDE.md`). |
 | `docs/alcance/PLAT-1-epica.md`, `qa/casos/datos-sinteticos.md` | Comunes a las tres células; los datos de PLAT-2 van en su fichero de casos. |
 | `cores/core-puntos/`, `cores/core-catalogo/` | De las células 2 y 3. |

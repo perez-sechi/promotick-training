@@ -9,7 +9,7 @@
 > sólo las filas que fallaron**.
 
 Borrador propuesto por la IA a partir de la épica, del contrato `core-catalogo` y de la aplicación de referencia:
-lo revisa y aprueba una persona (`base/CLAUDE.md`).
+lo revisa y aprueba una persona (`../../../claude-promotick/base/CLAUDE.md`).
 
 ---
 

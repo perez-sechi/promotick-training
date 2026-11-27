@@ -76,7 +76,7 @@ unitarios (`mvnw test`, `npm test`) y los e2e están en verde. Si no sabes si ha
 El repositorio no tiene una lista acordada: estas salen de los ficheros citados.
 - `Jenkinsfile`, `ci/`, `build.py`, `src/`: un push a `main` despliega en DEV002, compartido con BonoPay
   (`README.md:46-60`).
-- `base/`: sólo cambia por pull request (`base/CLAUDE.md`).
+- `base/`: sólo cambia por pull request (`../claude-promotick/base/CLAUDE.md`).
 - `apis/`, `adrs/`, `API-STYLE-GUIDE.md`, `redocly.yaml`: sólo por «Cambiar un contrato». Un contrato no se edita
   para que coincida con lo que el código ya hace (`README.md:7-9`); una ADR aceptada o resuelta no se reescribe: se
   crea otra que la reemplaza (`adrs/ADR-017.md`, `adrs/ADR-018.md`).

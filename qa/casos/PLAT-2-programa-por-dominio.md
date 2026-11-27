@@ -38,7 +38,7 @@ pregunta P-03 del alcance). Las pruebas de la API validan además la respuesta c
 
 ## Datos sintéticos
 
-Todo es inventado (`base/CLAUDE.md`). Se suman a los de `qa/casos/datos-sinteticos.md` (`prg_bim`,
+Todo es inventado (`../../../claude-promotick/base/CLAUDE.md`). Se suman a los de `qa/casos/datos-sinteticos.md` (`prg_bim`,
 `prg_el-tornillo`, `prt_sint01`) sin chocar con ellos: el prefijo `p2n` es de esta historia. Viven sólo en
 `cores/core-programa/src/test/resources/import.sql` (D-11), cargados en H2: las pruebas del servicio y de la API los
 leen de ahí, sin dobles; el único doble es el de CA-18. `a{63}` son 63 letras `a` seguidas.
