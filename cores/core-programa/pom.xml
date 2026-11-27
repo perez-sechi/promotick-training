@@ -44,6 +44,14 @@
             <artifactId>spring-boot-starter-webmvc-test</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- F4 · contract test (cores/CLAUDE.md, «Contract-first»). swagger-request-validator-core se renombró a
+             openapi-request-validator-core en 3.0.0; sin el adaptador de MockMvc (riesgo S-10). -->
+        <dependency>
+            <groupId>com.atlassian.oai</groupId>
+            <artifactId>openapi-request-validator-core</artifactId>
+            <version>3.0.0</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
@@ -51,6 +59,69 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+            <!-- F4 · interfaz HTTP generada desde el contrato (cores/CLAUDE.md, «Contract-first»). Sólo el tag
+                 domains (D-13). Versión elegida el 27/11/2026: la última con más de dos semanas publicada. -->
+            <plugin>
+                <groupId>org.openapitools</groupId>
+                <artifactId>openapi-generator-maven-plugin</artifactId>
+                <version>7.27.0</version>
+                <executions>
+                    <execution>
+                        <id>contrato-core-programa</id>
+                        <goals>
+                            <goal>generate</goal>
+                        </goals>
+                        <configuration>
+                            <inputSpec>${project.basedir}/../../apis/core-programa/v0.1.0/openapi.yaml</inputSpec>
+                            <generatorName>spring</generatorName>
+                            <apiPackage>com.promotick.plataforma.programa.api.generado</apiPackage>
+                            <modelPackage>com.promotick.plataforma.programa.api.generado.modelo</modelPackage>
+                            <generateApiTests>false</generateApiTests>
+                            <generateModelTests>false</generateModelTests>
+                            <generateApiDocumentation>false</generateApiDocumentation>
+                            <generateModelDocumentation>false</generateModelDocumentation>
+                            <generateSupportingFiles>false</generateSupportingFiles>
+                            <apisToGenerate>Domains</apisToGenerate>
+                            <modelsToGenerate>ProgramByDomain,ProgramStatus,Problem</modelsToGenerate>
+                            <configOptions>
+                                <interfaceOnly>true</interfaceOnly>
+                                <useTags>true</useTags>
+                                <useBeanValidation>true</useBeanValidation>
+                                <openApiNullable>false</openApiNullable>
+                                <skipDefaultInterface>true</skipDefaultInterface>
+                                <useSpringBoot4>true</useSpringBoot4>
+                                <documentationProvider>none</documentationProvider>
+                                <annotationLibrary>none</annotationLibrary>
+                            </configOptions>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <!-- F4 · el contrato, copiado tal cual para el contract test («nunca duplicado a mano»,
+                 docs/contract-testing.md). -->
+            <plugin>
+                <artifactId>maven-resources-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>contrato-para-pruebas</id>
+                        <phase>process-test-resources</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.testOutputDirectory}/contrato</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/../../apis/core-programa/v0.1.0</directory>
+                                    <includes>
+                                        <include>openapi.yaml</include>
+                                    </includes>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>
