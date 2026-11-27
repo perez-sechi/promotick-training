@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# pre-commit: ningún commit con pruebas en rojo en los Cores que cambia
+cambiados=$(git diff --cached --name-only cores | cut -d/ -f2 | sort -u)
+for core in $cambiados; do
+  [ -x "cores/$core/mvnw" ] || continue
+  if ! salida=$(cd "cores/$core" && ./mvnw -q test 2>&1); then
+    echo "Commit bloqueado: pruebas en rojo en $core." >&2
+    echo "$salida" | grep -E "Tests run:|FAIL|ERROR" | tail -n 15 >&2
+    echo "Corrige el código, no las pruebas. El commit en rojo" >&2
+    echo "del ciclo (test: … en rojo) lo hace una persona." >&2
+    exit 1
+  fi
+done
