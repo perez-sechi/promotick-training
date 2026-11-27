@@ -24,7 +24,7 @@ qa/casos/                        Criterios de aceptación CA-xx y escenarios Ghe
 docs/referencia/                 Aplicación cliente de referencia (Bim Beneficios)
 docs/ia/                         Diagnóstico y política de uso de la IA
 docs/glosario/                   Glosario de términos de negocio y siglas de la documentación
-src/, build.py, ci/, Jenkinsfile Web estática del sandbox y su despliegue
+Jenkinsfile, ci/                 Compilación en Jenkins y contenedor del piloto en DEV002
 ```
 
 ## Comandos
@@ -33,6 +33,7 @@ src/, build.py, ci/, Jenkinsfile Web estática del sandbox y su despliegue
 npx --yes @redocly/cli@latest lint   # valida los 5 contratos contra el style guide
 bash build-portal.sh                 # regenera el portal completo
 open portal/index.html               # navega la documentación
+bash ci/build-cores.sh               # prueba y empaqueta cada Core de cores/ (./mvnw verify)
 ```
 
 ## Flujo de cambio de un contrato
@@ -44,18 +45,30 @@ open portal/index.html               # navega la documentación
 
 Archivos de `portal/` marcados como generados en `.gitignore` NO se editan a mano.
 
-## Web estática y despliegue al sandbox
+## Compilación y despliegue en Jenkins
 
-Aplicación web estática mínima. Editar `src/index.html`, hacer commit/push a `main` y seguir el job **Capacitacion/proyecto-piloto** de Jenkins sandbox. Jenkins consulta cambios cada dos minutos; también permite ejecución manual.
+El job **Capacitacion/proyecto-piloto** de Jenkins sandbox lee el `Jenkinsfile`: consulta `main` cada dos minutos y
+también se puede lanzar a mano con **Build with Parameters**. El parámetro `ACTION` actúa sólo sobre el contenedor
+`promotick-proyecto-piloto` de DEV002 (`i-087482b8564ca7045`, Promotick UAT/Virginia), compartido con BonoPay:
 
-El pipeline obtiene el código con una clave Bitbucket de solo lectura, compila HTML y metadatos con Python, sube un artefacto y solicita el despliegue mediante un documento SSM fijo. Jenkins no tiene acceso al socket Docker ni permiso de ejecutar comandos arbitrarios en el servidor.
+- `DEPLOY` (el de cada push):
+  1. **Cores:** `ci/build-cores.sh` ejecuta `./mvnw verify` en cada `cores/<api>/` con `pom.xml`; un Core nuevo
+     entra solo. Publica los resultados JUnit y archiva `cores/<api>/target/*.jar`.
+  2. **Portal:** `build-portal.sh` (lint, bundle, páginas e inventario del Gateway) y archiva `portal.tar.gz`.
+  3. **Contenedor:** `ci/empaquetar.py` mete el portal generado en un solo `index.html` y `ci/deploy.py` lo publica
+     en [https://piloto-sandbox.promotick.dev/](https://piloto-sandbox.promotick.dev/), **sin autenticación**:
+     cualquiera en Internet puede leer los contratos y las guías.
+- `ROLLBACK` vuelve a la versión anterior del contenedor y `STATUS` consulta su estado; ninguno compila.
 
-Destino: DEV002, `i-087482b8564ca7045`, Promotick UAT/Virginia. Solo se gestiona el contenedor `promotick-proyecto-piloto`, con CPU máxima 0.25, memoria 128 MiB, filesystem de solo lectura y red Docker propia sin salida. Los contenedores y puertos 9081/9082 de BonoPay se preservan y verifican antes/después de cada operación.
+`ci/deploy.py` sube el paquete a S3 y pide el despliegue a un documento SSM fijo; Jenkins no tiene acceso al socket
+Docker. El servidor sólo acepta `index.html`, `healthz` y `version.json`, en menos de 512 KB, y conserva dos
+versiones; si falla la comprobación HTTP, restaura la anterior. Una cancelación en Jenkins no interrumpe una
+operación SSM ya enviada: revisa el resultado antes de reintentar.
 
-La aplicación está publicada en **[https://piloto-sandbox.promotick.dev/](https://piloto-sandbox.promotick.dev/)** y se puede ver desde el navegador sin túnel SSM. El dominio conserva HTTPS y los cambios de main se despliegan desde Jenkins.
+Por esos límites, `ci/empaquetar.py` incrusta cada página del portal como texto (el menú la abre como blob) y la hoja
+de estilo de las guías; Redoc y Mermaid se cargan de jsDelivr, en la versión vendoreada en `portal/assets/` y con
+integridad SRI calculada de esos ficheros. Si se actualiza uno de los dos, hay que cambiar su URL en
+`ci/empaquetar.py`, que se niega a empaquetar si no coinciden. Hoy el paquete ocupa unos 150 KB y el `index.html`,
+1 MB sin comprimir. Los Cores no caben en el contenedor: necesitan otro destino.
 
-El acceso local `127.0.0.1:9083` se conserva para comprobaciones. Un puerto privado adicional conecta el ALB al mismo contenedor mediante un proxy independiente; no se abren los puertos del contenedor a Internet ni se cambia la publicación de BonoPay. La versión y el resultado del despliegue quedan disponibles como artefactos autenticados del build Jenkins.
-
-En **Build with Parameters**, `ACTION=DEPLOY` despliega; `ROLLBACK` vuelve a la versión anterior y `STATUS` consulta el estado. Solo se conservan dos versiones locales. Si falla la comprobación HTTP del nuevo contenedor, el servidor restaura la versión anterior. Una cancelación en Jenkins no interrumpe una operación SSM ya enviada: revisar el resultado antes de reintentar.
-
-El paquete admite solo `index.html`, `healthz` y `version.json`, con límites de tamaño. Para convertir el ejemplo en otra tecnología hay que revisar explícitamente compilación, runtime y restricciones del despliegue.
+El agente necesita JDK 25, Node con `npx`, `curl`, `python3` con `boto3` y salida a Internet (npm y Maven Central).

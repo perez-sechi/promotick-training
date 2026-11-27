@@ -266,7 +266,7 @@ intermitente).
 | Qué | Por qué |
 |---|---|
 | `apis/`, `adrs/` | El contrato sólo cambia por PR con su checklist (`contract-testing.md` «Regla de oro»). Si un contract test falla, se corrige el código |
-| `Jenkinsfile`, `ci/`, `build.py`, `src/` | Zonas prohibidas: un push a `main` despliega en DEV002 (`CLAUDE.md`) |
+| `Jenkinsfile`, `ci/` | Zonas prohibidas: un push a `main` despliega en DEV002 (`CLAUDE.md`) |
 | `base/` | Sólo por pull request (`../../../../claude-promotick/base/CLAUDE.md`) |
 | `docs/alcance/PLAT-1-epica.md`, `qa/casos/datos-sinteticos.md`, `cores/CLAUDE.md` | Compartidos por las tres células: un cambio se propone, no se hace desde esta historia |
 | `cores/core-programa/`, `cores/core-catalogo/` | Los construyen las células 1 y 3 |
@@ -308,6 +308,5 @@ intermitente).
 - Todo es nuevo: `CP/` y los ficheros de PLAT-7 en `docs/` y `qa/casos/`. Revertir F1 quita el Core entero sin tocar
   nada de otra historia.
 - No hay migraciones: H2 en memoria con `create-drop` se crea en cada prueba (D-13).
-- No hay despliegue: sólo se despliega la web de `src/index.html` (`README.md`) y no se toca `Jenkinsfile`, `ci/`,
-  `build.py` ni `src/`.
+- No hay despliegue: los Cores no se despliegan y no se toca `Jenkinsfile` ni `ci/` (`CLAUDE.md`).
 - Después de revertir, el «hecho cuando» de la fase anterior tiene que seguir en verde.

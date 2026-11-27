@@ -49,7 +49,7 @@ repositorio.
 | 2 · Sin datos reales ni credenciales de PROD | Datos sintéticos; `.env`, `secrets/` y `deploy/prod/` fuera del agente | Reglas `deny` + hook `proteger.sh` (PreToolUse) | Desarrollo | ✓ [`.claude/settings.json`](../../.claude/settings.json) y [`.claude/hooks/proteger.sh`](../../.claude/hooks/proteger.sh) |
 | 2 · Sin datos reales ni credenciales de PROD | Servidores MCP sólo contra entornos de pruebas | `.mcp.json` versionado y revisado en pull request | Desarrollo | No hay `.mcp.json`: el proyecto no declara servidores MCP |
 | 3 · El piloto es desarrollo nuevo | Sólo el repositorio `proyecto-piloto`; ni código ni datos de clientes | `CLAUDE.md` del piloto + revisión del pull request | Jefes de proyecto | ✓ [`CLAUDE.md`](../../CLAUDE.md) |
-| La IA no certifica | Nada se integra sin revisión humana; el agente no aprueba ni despliega | `ask` en `git push` · aprobación del PR · Jenkins (S04) | QA + Desarrollo | ✓ `ask` en `.claude/settings.json`. Jenkins aún no ejecuta las pruebas ([`Jenkinsfile:23`](../../Jenkinsfile)); se aborda en la sesión 04 |
+| La IA no certifica | Nada se integra sin revisión humana; el agente no aprueba ni despliega | `ask` en `git push` · aprobación del PR · Jenkins (S04) | QA + Desarrollo | ✓ `ask` en `.claude/settings.json`. Jenkins ejecuta las pruebas de los Cores y el lint ([`Jenkinsfile`](../../Jenkinsfile)), pero no bloquea el merge; se aborda en la sesión 04 |
 | Lo aprendido, al arnés | Cada corrección repetida se convierte en regla, skill o hook | Pull request a `claude-equipo` con revisión | Todos | En Promotick el repositorio de empresa es `claude-promotick` |
 
 ## 5. Cómo se aplican en el día a día
@@ -87,8 +87,8 @@ repositorio.
   ([`diagnostico.md`](diagnostico.md)). Aún no hay arquitectura de microservicios en Spring Boot, ni i18n ni
   micro frontends en Angular.
 - **Zonas que el agente no toca sin que se lo pidan:**
-  - `Jenkinsfile`, `ci/`, `build.py` y `src/`: un push a `main` despliega en DEV002, que se comparte con
-    BonoPay ([`README.md`](../../README.md)).
+  - `Jenkinsfile` y `ci/`: un push a `main` despliega en DEV002, que se comparte con BonoPay
+    ([`README.md`](../../README.md)).
   - `base/`: sólo cambia por pull request.
   - Los ficheros generados: `target/`, `dist/`, `node_modules/`, `playwright-report/`, `test-results/`,
     `.idea/`.
@@ -108,7 +108,7 @@ repositorio.
 
 - Si el agente no sabe si ha terminado, pregunta. La skill `promotick-base:hecho` ayuda a comprobarlo, pero no
   sustituye la revisión.
-- Mientras Jenkins no ejecute las pruebas, se lanzan en local antes de pedir revisión.
+- Jenkins ejecuta las pruebas después del push a `main`: se lanzan también en local antes de pedir revisión.
 - Cada test cuelga de una historia y un criterio (PIL-xx, CA-xx), e incluye los negativos y los valores límite
   ([`.claude/rules/pruebas.md`](../../.claude/rules/pruebas.md)).
 
@@ -169,9 +169,8 @@ que le corresponde:
 7. **Capa de empresa desalineada.** El `../../../claude-promotick/base/CLAUDE.md` del piloto añade la línea sobre microservicios, i18n y
    micro frontends, pero el `CLAUDE.md` del proyecto importa el de `claude-promotick`, que no la tiene.
    Llevarla allí por pull request o quitarla de la copia.
-8. **Pruebas en Jenkins (sesión 04).** Hoy Jenkins no ejecuta pruebas: compila y despliega la web estática
-   (o hace rollback o consulta su estado). Decidir si las
-   pruebas pasan a ser un requisito del pipeline.
+8. **Pruebas en Jenkins (sesión 04).** Hoy Jenkins compila y prueba los Cores y genera el portal en cada cambio
+   de `main`; publica el portal en DEV002, pero no despliega los Cores. Decidir si las pruebas pasan a bloquear el merge y dónde se despliega.
 9. **Confirmación antes de actuar.** En el diagnóstico se pidió que el agente consulte antes de cualquier
    acción. Hoy sólo `git push` pide confirmación. Decidir si se amplía.
 10. **Zonas prohibidas.** La lista de [§5.3](#53-alcance-del-piloto) sale de los ficheros del repositorio, no de
@@ -186,7 +185,7 @@ que le corresponde:
 | `deny` / `ask` | Permisos de `.claude/settings.json`: `deny` prohíbe una acción; `ask` exige que una persona la confirme |
 | Hook PreToolUse | Script que se ejecuta antes de cada acción del agente y puede bloquearla |
 | MCP | Protocolo con el que el agente se conecta a herramientas y sistemas externos |
-| DEV002 | Servidor del sandbox donde se despliega la web estática del piloto, compartido con BonoPay |
+| DEV002 | Servidor del sandbox donde se publica el portal del piloto, compartido con BonoPay |
 | S04 | Sesión 04 de la formación en IA |
 
 ## Fuentes

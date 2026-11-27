@@ -266,7 +266,7 @@ para `decrementStock` y `restoreStock` (D-07), sólo cuando P-08 diga qué dato 
 | Qué | Por qué |
 |---|---|
 | `apis/`, `adrs/` | Sólo cambia por PR con `.github/PULL_REQUEST_TEMPLATE.md` («Regla de oro» de `contract-testing.md`). Si un contract test falla, se corrige el código |
-| `Jenkinsfile`, `ci/`, `build.py`, `src/` | Zonas prohibidas: un push a `main` despliega en DEV002 (`CLAUDE.md`) |
+| `Jenkinsfile`, `ci/` | Zonas prohibidas: un push a `main` despliega en DEV002 (`CLAUDE.md`) |
 | `base/` | Sólo por pull request (`../../../../claude-promotick/base/CLAUDE.md`) |
 | `docs/alcance/PLAT-1-epica.md`, `qa/casos/datos-sinteticos.md` | Comunes a la épica; los cambios que propone esta historia van a revisión (spec §5) |
 | `cores/core-programa/`, `cores/core-puntos/` | Son de las células 1 y 2 |
@@ -307,6 +307,6 @@ para `decrementStock` y `restoreStock` (D-07), sólo cuando P-08 diga qué dato 
 - `cores/core-catalogo/` es una carpeta nueva: revertir F2…F8 la deja como estaba (sin la carpeta). No cambia nada que
   usen otras historias.
 - No hay migraciones: H2 en memoria con `create-drop` y datos de prueba en `src/test/resources`.
-- No hay despliegue: el `Jenkinsfile` sólo publica `src/` y no se toca.
+- No hay despliegue: los Cores no se despliegan y no se toca `Jenkinsfile` ni `ci/` (`CLAUDE.md`).
 - F6 sólo añade pruebas: revertirla quita la red de seguridad de la concurrencia, no funcionalidad.
 - Después de revertir, el «hecho cuando» de la fase anterior debe seguir en verde.

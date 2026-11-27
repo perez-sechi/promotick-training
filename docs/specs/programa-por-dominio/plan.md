@@ -301,7 +301,7 @@ persona revisa y aprueba (`../../../../claude-promotick/base/CLAUDE.md`).
 | Qué | Por qué |
 |---|---|
 | `apis/`, `adrs/` | Sólo cambia por su flujo de PR (`CLAUDE.md`). Si P-03 decide documentar los `type`, es otro PR. |
-| `Jenkinsfile`, `ci/`, `build.py`, `src/` | Un push a `main` despliega en DEV002 (`CLAUDE.md`). Los Cores no se despliegan. |
+| `Jenkinsfile`, `ci/` | Un push a `main` despliega en DEV002 (`CLAUDE.md`). Los Cores no se despliegan. |
 | `base/` | Sólo por pull request (`../../../../claude-promotick/base/CLAUDE.md`). |
 | `docs/referencia/` | El documento de Bim tal como llegó (`CLAUDE.md`). |
 | `docs/alcance/PLAT-1-epica.md`, `qa/casos/datos-sinteticos.md` | Comunes a las tres células; los datos de PLAT-2 van en su fichero de casos. |

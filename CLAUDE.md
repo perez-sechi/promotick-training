@@ -22,7 +22,9 @@
 - Los Cores se construyen en Spring Boot 4.1 · Java 25, con la arquitectura del piloto (`cores/CLAUDE.md`). En
   funcionalidades nuevas, sigue esa arquitectura antes de proponer otra. `README.md` y `docs/contract-testing.md`
   dicen Quarkus: no los corrijas, es la pregunta P-E01 de la épica.
-- Sólo se despliega la web estática de `src/index.html` (`README.md:46-60`); los Cores no (fuera de alcance).
+- Jenkins compila y prueba los Cores y genera el portal; `ACTION=DEPLOY` publica el portal, sin autenticación, en el
+  contenedor del piloto en DEV002 (`README.md`, «Compilación y despliegue en Jenkins»). Dónde se despliegan los
+  Cores está sin decidir: no lo inventes.
 - La app de niveles (épica PIL-1: `backend/`, `frontend/`, `e2e/`) se retiró el 17/11/2026; sigue en el historial
   de git (commit `d79c2cf`).
 
@@ -32,16 +34,16 @@
 - `adrs/`: decisiones de arquitectura ADR-001…ADR-020. Reglas en `adrs/CLAUDE.md`.
 - `portal/`: navegación y guías hechas a mano; las páginas de cada API se generan. Reglas en `portal/CLAUDE.md`.
 - `build-portal.sh`: lint → bundle → páginas → `gen-gateway-rutas.py` (qué canal ve cada operación del Gateway).
-- `cores/`: un proyecto Maven por Core; todavía vacía. Reglas en `cores/CLAUDE.md`.
+- `cores/`: un proyecto Maven por Core (hoy sólo `core-programa`). Reglas en `cores/CLAUDE.md`.
 - `docs/contract-testing.md`: cómo el código se ata al contrato (interfaces generadas y contract tests).
 - `docs/alcance/`: épica y alcances (plantilla `_plantilla.md`; revísalos con `/alcance`). `docs/specs/<modulo>/`:
   spec y plan. `docs/referencia/`: la aplicación de referencia. `docs/ia/`: diagnóstico y política de uso.
 - `docs/glosario/`: glosario de términos de negocio (`README.md`) y siglas y códigos de la documentación
   (`siglas.md`).
 - `qa/casos/`: criterios CA-xx, escenarios Gherkin (`/casos`) y datos sintéticos.
-- `src/`, `build.py`, `ci/`, `Jenkinsfile`: web estática y su despliegue al sandbox.
-- `.github/`: CI de GitHub Actions y plantilla de PR de los contratos. El repositorio vive en Bitbucket y Jenkins no
-  ejecuta esa CI (`Jenkinsfile`): el lint y el portal se corren a mano.
+- `Jenkinsfile`, `ci/`: compilación en Jenkins de los Cores y el portal y contenedor del piloto en DEV002.
+- `.github/`: CI de GitHub Actions y plantilla de PR de los contratos. El repositorio vive en Bitbucket, donde esa CI no
+  se ejecuta: la sustituye el `Jenkinsfile`.
 - `base/`: capa de empresa. `.claude/`: permisos, hook, reglas por ruta (`.claude/rules/`) y skills (`/alcance`,
   `/casos`, `/hecho`).
 
@@ -51,11 +53,12 @@
 | Lint de los cinco contratos | `npx --yes @redocly/cli@latest lint` (desde la raíz) | `README.md:32`, `.github/workflows/ci.yml:15` |
 | Lint de un contrato | `npx --yes @redocly/cli@latest lint core-puntos@v0.1.0` | alias de `redocly.yaml:5-15` |
 | Portal completo (incluye el lint) | `bash build-portal.sh` | `README.md:33`, `.github/workflows/ci.yml:17` |
-| Un Core | `./mvnw test` desde `cores/<api>/` (todavía no hay ninguno) | `docs/ia/diagnostico.md:50`, `cores/CLAUDE.md` |
-| Web estática | no hay tests; `python3 build.py` sólo compila la web y pide `GIT_COMMIT` y `BUILD_NUMBER` | `Jenkinsfile:23`, `build.py:8-9` |
+| Un Core | `./mvnw test` desde `cores/<api>/` | `docs/ia/diagnostico.md:50`, `cores/CLAUDE.md` |
+| Todos los Cores, como Jenkins | `bash ci/build-cores.sh` (`./mvnw verify` en cada uno) | `Jenkinsfile` |
 - El lint y el portal descargan `@redocly/cli` de npm y `build-portal.sh` descarga Redoc si falta: necesitan red.
   Sin red, dilo; no des el lint por pasado.
-- Jenkins no ejecuta ninguno de estos comandos.
+- Jenkins ejecuta el portal (con el lint) y `ci/build-cores.sh` en cada cambio de `main`; antes de pedir revisión,
+  córrelos igualmente en local.
 
 ## Cambiar un contrato
 1. Antes, la historia y, si cambia una decisión, una ADR «Pendiente — con propuesta» (`adrs/CLAUDE.md`).
@@ -74,8 +77,8 @@ unitarios (`mvnw test`, `npm test`) y los e2e están en verde. Si no sabes si ha
 
 ## Zonas prohibidas (no las toques sin que te lo pidan)
 El repositorio no tiene una lista acordada: estas salen de los ficheros citados.
-- `Jenkinsfile`, `ci/`, `build.py`, `src/`: un push a `main` despliega en DEV002, compartido con BonoPay
-  (`README.md:46-60`).
+- `Jenkinsfile`, `ci/`: un push a `main` despliega en DEV002, compartido con BonoPay (`README.md`, «Compilación y
+  despliegue en Jenkins»).
 - `base/`: sólo cambia por pull request (`../claude-promotick/base/CLAUDE.md`).
 - `apis/`, `adrs/`, `API-STYLE-GUIDE.md`, `redocly.yaml`: sólo por «Cambiar un contrato». Un contrato no se edita
   para que coincida con lo que el código ya hace (`README.md:7-9`); una ADR aceptada o resuelta no se reescribe: se
