@@ -15,7 +15,7 @@ import org.springframework.test.web.servlet.MvcResult;
  * {@code target/test-classes/contrato/openapi.yaml} («nunca duplicado a mano», docs/contract-testing.md).
  * Sin el adaptador de MockMvc (riesgo S-10): se arma la {@link SimpleResponse} a mano.
  */
-final class ContratoPrograma {
+public final class ContratoPrograma {
 
     private static final OpenApiInteractionValidator VALIDADOR = OpenApiInteractionValidator
             .createForSpecificationUrl(ContratoPrograma.class.getResource("/contrato/openapi.yaml").toString())
@@ -25,7 +25,7 @@ final class ContratoPrograma {
     }
 
     /** Falla si la respuesta de {@code GET path} no cumple el contrato. {@code path} incluye /api/v1. */
-    static void cumple(String path, MvcResult resultado) throws Exception {
+    public static void cumple(String path, MvcResult resultado) throws Exception {
         MockHttpServletResponse r = resultado.getResponse();
         SimpleResponse.Builder respuesta = SimpleResponse.Builder.status(r.getStatus())
                 .withBody(r.getContentAsString(StandardCharsets.UTF_8));
