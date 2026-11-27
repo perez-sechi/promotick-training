@@ -5,7 +5,7 @@ import com.promotick.plataforma.programa.persistencia.ProgramaRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Caso de uso de PLAT-2: a qué programa pertenece un dominio. F3: esqueleto sin lógica. */
+/** Caso de uso de PLAT-2: a qué programa pertenece un dominio. Coincidencia exacta, sin comodines (D-09). */
 @Service
 public class ResolverProgramaPorDominioService {
 
@@ -17,6 +17,8 @@ public class ResolverProgramaPorDominioService {
 
     @Transactional(readOnly = true)
     public ProgramaDelDominio resolver(Dominio dominio) {
-        throw new UnsupportedOperationException("PLAT-2: sin implementar");
+        return programas.findByDominio(dominio.valor())
+                .map(p -> new ProgramaDelDominio(p.getTenantId(), p.getId(), p.getCatalogoPorDefectoId(), p.getEstado()))
+                .orElseThrow(() -> new DominioSinProgramaException("Ningún programa tiene ese dominio"));
     }
 }
