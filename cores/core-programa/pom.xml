@@ -57,6 +57,14 @@
             <version>3.0.0</version>
             <scope>test</scope>
         </dependency>
+        <!-- Reglas de «Capas» y «Reglas» de cores/CLAUDE.md como pruebas (ArquitecturaTest). Versión elegida el
+             27/11/2026: la última de Maven Central con más de dos semanas publicada. -->
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit-junit6</artifactId>
+            <version>1.5.1</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
