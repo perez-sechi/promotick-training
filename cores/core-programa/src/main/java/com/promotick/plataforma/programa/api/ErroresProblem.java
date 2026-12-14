@@ -34,6 +34,18 @@ public class ErroresProblem extends ResponseEntityExceptionHandler {
                 peticion.getHeader(Problemas.CORRELACION)));
     }
 
+    /**
+     * Estado inconsistente o argumento no válido: es un error de programación, no de la base. Se devuelve con el
+     * mensaje en {@code detail} para poder diagnosticarlo desde el Gateway con el {@code correlationId}.
+     */
+    @ExceptionHandler({IllegalStateException.class, IllegalArgumentException.class})
+    ResponseEntity<Object> estadoInconsistente(RuntimeException ex, HttpServletRequest peticion) {
+        ProblemDetail p = Problemas.de(HttpStatus.INTERNAL_SERVER_ERROR, "internal-error", "Error interno",
+                peticion.getHeader(Problemas.CORRELACION));
+        p.setDetail(ex.getMessage());
+        return responder(p);
+    }
+
     /** CA-18: sin el mensaje de la excepción. */
     @ExceptionHandler(Exception.class)
     ResponseEntity<Object> interno(HttpServletRequest peticion) {
