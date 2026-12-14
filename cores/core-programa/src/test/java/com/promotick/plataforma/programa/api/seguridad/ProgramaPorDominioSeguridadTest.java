@@ -134,4 +134,17 @@ class ProgramaPorDominioSeguridadTest {
         }
         assertThat(cuerpos).as("type, title y detail iguales en los cuatro ejemplos").containsOnly(cuerpos.get(0));
     }
+
+    @Test
+    @Tag("regresion") // PLAT-22 · PLAT-2 CA-17
+    @DisplayName("CA-17 · un token con el sub del Gateway pero otro llamador en azp da 403")
+    void ca17SubDelGatewayOtroLlamador() throws Exception {
+        MvcResult r = mvc.perform(conToken(BIM, TokensDePrueba.TOK_SUB_GATEWAY_AZP_CORE_PUNTOS))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value(PROBLEMS + "forbidden"))
+                .andExpect(jsonPath("$.programId").doesNotExist())
+                .andReturn();
+        ContratoPrograma.cumple(ruta(BIM), r);
+    }
 }

@@ -41,6 +41,8 @@ public final class TokensDePrueba {
     public static final String TOK_OTRO_EMISOR = firmar(LLAVE, GATEWAY, GATEWAY, OTRO_EMISOR, 0, 60);
     public static final String TOK_MAL_FORMADO = "p2n-no-es-un-jwt";
     public static final String TOK_CORE_PUNTOS = firmar(LLAVE, "p2n-core-puntos", "p2n-core-puntos", EMISOR, 0, 60);
+    /** PLAT-22: el sub es el del Gateway, pero el llamador (azp) es core-puntos. */
+    public static final String TOK_SUB_GATEWAY_AZP_CORE_PUNTOS = firmar(LLAVE, GATEWAY, "p2n-core-puntos", EMISOR, 0, 60);
     public static final String TOK_PARTICIPANTE = firmar(LLAVE, "prt_sint01", "p2n-web-puntos", EMISOR, 0, 60);
 
     private TokensDePrueba() {
