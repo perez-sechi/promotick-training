@@ -9,6 +9,30 @@ APIS=(core-puntos participantes-membresias core-programa core-catalogo api-gatew
 # Al agregar una API nueva (ej. core-catalogo): súmala aquí, al dict TITLES
 # del bloque python de abajo, y agrega su grupo en portal/index.html.
 
+# El lint y el bundle necesitan npx. Si el agente no tiene Node, descarga Node LTS
+# (versión y SHA-256 fijados) a una caché fuera del workspace y lo pone en el PATH.
+if ! command -v npx >/dev/null; then
+  NODE_VERSION=v26.15.0
+  case "$(uname -m)" in
+    x86_64)        arch=x64;   sha=a531f5c08156828506cb0db029ef0ed4c4411482a2961763bcb1408ff2dbc0c0 ;;
+    aarch64|arm64) arch=arm64; sha=7fee839b2ac4e5f1ed4cf56c2e484b317e9ca8e06b7829fa10ba465a98251e67 ;;
+    *) echo "Arquitectura $(uname -m) sin Node fijado en build-portal.sh" >&2; exit 1 ;;
+  esac
+  node_dir="${XDG_CACHE_HOME:-$HOME/.cache}/promotick-piloto/node-$NODE_VERSION-linux-$arch"
+  if [ ! -x "$node_dir/bin/npx" ]; then
+    echo "npx no encontrado: descargando Node $NODE_VERSION ($arch)"
+    tmp=$(mktemp -d)
+    tgz="$tmp/node.tar.gz"
+    curl -fsSL -o "$tgz" "https://nodejs.org/dist/$NODE_VERSION/node-$NODE_VERSION-linux-$arch.tar.gz"
+    echo "$sha  $tgz" | sha256sum -c - >/dev/null || { echo "SHA-256 de Node incorrecto" >&2; rm -rf "$tmp"; exit 1; }
+    mkdir -p "$tmp/x" && tar xzf "$tgz" -C "$tmp/x" --strip-components=1
+    mkdir -p "$(dirname "$node_dir")" && rm -rf "$node_dir" && mv "$tmp/x" "$node_dir"
+    rm -rf "$tmp"
+  fi
+  export PATH="$node_dir/bin:$PATH"
+fi
+echo "node $(node --version)"
+
 npx --yes @redocly/cli@latest lint
 
 mkdir -p portal/specs portal/assets
