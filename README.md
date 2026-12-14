@@ -24,7 +24,7 @@ qa/casos/                        Criterios de aceptación CA-xx y escenarios Ghe
 docs/referencia/                 Aplicación cliente de referencia (Bim Beneficios)
 docs/ia/                         Diagnóstico y política de uso de la IA
 docs/glosario/                   Glosario de términos de negocio y siglas de la documentación
-Jenkinsfile, ci/                 Compilación en Jenkins y contenedor del piloto en DEV002
+Jenkinsfile, ci/                 Compilación en Jenkins y contenedor del piloto
 ```
 
 ## Comandos
@@ -47,23 +47,23 @@ Archivos de `portal/` marcados como generados en `.gitignore` NO se editan a man
 
 ## Compilación y despliegue en Jenkins
 
-El job **Capacitacion/proyecto-piloto** de Jenkins sandbox lee el `Jenkinsfile`: consulta `main` cada dos minutos y
+El job de Jenkins del piloto lee el `Jenkinsfile`: consulta `main` cada dos minutos y
 también se puede lanzar a mano con **Build with Parameters**. El parámetro `ACTION` actúa sólo sobre el contenedor
-`promotick-proyecto-piloto` de DEV002 (`i-087482b8564ca7045`, Promotick UAT/Virginia), compartido con BonoPay:
+del piloto en el entorno de desarrollo compartido:
 
 - `DEPLOY` (el de cada push):
   1. **Cores:** `ci/build-cores.sh` ejecuta `./mvnw verify` en cada `cores/<api>/` con `pom.xml`; un Core nuevo
      entra solo. Publica los resultados JUnit y archiva `cores/<api>/target/*.jar`.
   2. **Portal:** `build-portal.sh` (lint, bundle, páginas e inventario del Gateway) y archiva `portal.tar.gz`.
   3. **Contenedor:** `ci/empaquetar.py` mete el portal generado en un solo `index.html` y `ci/deploy.py` lo publica
-     en [https://piloto-sandbox.promotick.dev/](https://piloto-sandbox.promotick.dev/), **sin autenticación**:
+     en el portal del piloto, **sin autenticación**:
      cualquiera en Internet puede leer los contratos y las guías.
 - `ROLLBACK` vuelve a la versión anterior del contenedor y `STATUS` consulta su estado; ninguno compila.
 
-`ci/deploy.py` sube el paquete a S3 y pide el despliegue a un documento SSM fijo; Jenkins no tiene acceso al socket
+`ci/deploy.py` sube el paquete y pide el despliegue al servidor; Jenkins no tiene acceso al socket
 Docker. El servidor sólo acepta `index.html`, `healthz` y `version.json`, en menos de 512 KB, y conserva dos
 versiones; si falla la comprobación HTTP, restaura la anterior. Una cancelación en Jenkins no interrumpe una
-operación SSM ya enviada: revisa el resultado antes de reintentar.
+operación de despliegue ya enviada: revisa el resultado antes de reintentar.
 
 Por esos límites, `ci/empaquetar.py` incrusta cada página del portal como texto (el menú la abre como blob) y la hoja
 de estilo de las guías; Redoc y Mermaid se cargan de jsDelivr, en la versión vendoreada en `portal/assets/` y con
