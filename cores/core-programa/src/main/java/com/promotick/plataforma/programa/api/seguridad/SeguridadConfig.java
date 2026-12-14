@@ -52,22 +52,14 @@ public class SeguridadConfig {
                 .authorizeHttpRequests(a -> a
                         .requestMatchers(BaseApiConfig.BASE + "/domains/**").access((auth, contexto) ->
                                 new AuthorizationDecision(auth.get() instanceof JwtAuthenticationToken jwt
-                                        && esLlamadorPermitido(jwt, props)))
+                                        && props.llamadoresPermitidos().contains(
+                                                jwt.getToken().getClaimAsString(props.claimIdentidad()))))
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(o -> o.jwt(j -> { })
                         .authenticationEntryPoint(sinToken)
                         .accessDeniedHandler(prohibido))
                 .exceptionHandling(e -> e.authenticationEntryPoint(sinToken).accessDeniedHandler(prohibido));
         return http.build();
-    }
-
-    /**
-     * El llamador se identifica por el claim de identidad ({@code azp}). Algunos emisores dejan el cliente sólo en
-     * {@code sub}: se acepta también, para no rechazar al Gateway cuando su token llega así.
-     */
-    private static boolean esLlamadorPermitido(JwtAuthenticationToken jwt, SeguridadProperties props) {
-        return props.llamadoresPermitidos().contains(jwt.getToken().getClaimAsString(props.claimIdentidad()))
-                || props.llamadoresPermitidos().contains(jwt.getToken().getSubject());
     }
 
     @Bean

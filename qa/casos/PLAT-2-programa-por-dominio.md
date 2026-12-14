@@ -32,9 +32,15 @@ pregunta P-03 del alcance). Las pruebas de la API validan además la respuesta c
 | CA-14 | Sin `X-Correlation-Id` la petición está mal formada | `bim.puntos.promotick.com`, sin la cabecera | 400 `…/invalid-request`, sin `programId` | `ProgramaPorDominioApiTest` «CA-14 · sin X-Correlation-Id da 400 invalid-request» |
 | CA-15 | Sin token da 401 antes de mirar el dominio | Sin `Authorization`; `bim.puntos.promotick.com` y `BIM.puntos.promotick.com` | 401 `…/unauthorized` en los dos | `ProgramaPorDominioSeguridadTest` «CA-15 · sin Authorization da 401 unauthorized, también con un dominio no válido» |
 | CA-16 | Un token no válido da 401 · **duda P-02** | `tok-otra-llave`, `tok-gateway-caducado`, `tok-otro-emisor`, `tok-mal-formado`; `tok-gateway-al-limite` | 401 `…/unauthorized` los cuatro; 200 el último | `ProgramaPorDominioSeguridadTest` «CA-16 · otra llave, caducado, otro emisor o mal formado dan 401»; «CA-16 · el token del Gateway que caduca en 1 s todavía da 200» |
-| CA-17 | Sólo el Gateway; el 403 no revela si el dominio existe · **duda P-02** | `tok-core-puntos` y `tok-participante`, con `bim.puntos.promotick.com` y `p2n99.puntos.promotick.com` | 403 `…/forbidden`, mismos `type`, `title` y `detail` | `ProgramaPorDominioSeguridadTest` «CA-17 · otro servicio o un participante dan 403 con el mismo cuerpo, exista o no el dominio» |
+| CA-17 | Sólo el Gateway; el 403 no revela si el dominio existe · **duda P-02** | `tok-core-puntos` y `tok-participante`, con `bim.puntos.promotick.com` y `p2n99.puntos.promotick.com` | 403 `…/forbidden`, mismos `type`, `title` y `detail` | `ProgramaPorDominioSeguridadTest` «CA-17 · otro servicio o un participante dan 403 con el mismo cuerpo, exista o no el dominio»; `ProgramaPorDominioSeguridadTest` «CA-17 · un token con el sub del Gateway pero otro llamador en azp da 403» (`@regresion`, PLAT-22) |
 | CA-18 | Un fallo interno no devuelve datos ni traza | `ProgramaRepository` lanza `DataAccessResourceFailureException` | 500 `…/internal-error`, `correlationId` `c0rr-p2n-01`, sin `programId` ni mensaje de la excepción | `ProgramaPorDominioFalloTest` «CA-18 · si la base falla da 500 internal-error sin datos ni traza» |
 | CA-19 | Toda respuesta cumple el contrato | Las de CA-01 a CA-18 | 200 `ProgramByDomain` en `application/json`; errores `Problem` en `application/problem+json`, `status` = código HTTP | Validación con `ContratoPrograma` en cada prueba de `ProgramaPorDominioApiTest`, `…SeguridadTest`, `…FalloTest` (`…ServidorTest`, pendiente) |
+
+### Regresión
+
+| Bug | CA | Defecto | Prueba |
+|---|---|---|---|
+| PLAT-22 | CA-17 | el sub del Gateway no basta si el llamador es otro | `ProgramaPorDominioSeguridadTest` «CA-17 · un token con el sub del Gateway pero otro llamador en azp da 403» |
 
 ## Datos sintéticos
 

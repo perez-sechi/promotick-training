@@ -214,3 +214,11 @@ Característica: Resolver el programa al que pertenece un dominio
     Y cada error cumple el schema "Problem" con Content-Type "application/problem+json"
     Y "status" es igual al código HTTP
     Y "correlationId" está cuando la petición llevó X-Correlation-Id
+
+  # ---------- Regresión ----------
+
+  @CA-17 @PLAT-22 @regresion
+  Escenario: el sub del Gateway no basta si el llamador es otro
+    Dado un token con "sub" "p2n-gateway" y "azp" "p2n-core-puntos"
+    Cuando pide GET /api/v1/domains/bim.puntos.promotick.com/program
+    Entonces la respuesta es 403 "…/forbidden" sin "programId"
