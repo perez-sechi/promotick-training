@@ -13,6 +13,7 @@ pasar de 512 KB, así que el portal entero se mete en un único index.html:
 Sólo usa la stdlib de Python.
 """
 import base64
+import gzip
 import hashlib
 import json
 import os
@@ -79,21 +80,28 @@ for ruta in rutas:
     assert not restos, f"{ruta} todavía carga ficheros locales: {restos}"
     paginas[ruta] = html
 
-# El menú abre cada página como blob en lugar de pedirla al servidor.
+# El menú abre cada página como blob en lugar de pedirla al servidor. Las páginas van
+# comprimidas (gzip en base64) y el navegador las descomprime con DecompressionStream:
+# el servidor de DEV002 rechaza un index.html de 1 MB sin comprimir.
 NAVEGACION = """<script>
-const PORTAL_PAGINAS = __PAGINAS__;
+const PORTAL_PAGINAS = (async () => {
+  const bytes = Uint8Array.from(atob('__PAGINAS__'), c => c.charCodeAt(0));
+  const flujo = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return JSON.parse(await new Response(flujo).text());
+})();
 const portalBlobs = {};
-function portalUrl(base, hash) {
+async function portalUrl(base, hash) {
+  const paginas = await PORTAL_PAGINAS;
   if (!portalBlobs[base]) {
-    portalBlobs[base] = URL.createObjectURL(new Blob([PORTAL_PAGINAS[base]], {type: 'text/html'}));
+    portalBlobs[base] = URL.createObjectURL(new Blob([paginas[base]], {type: 'text/html'}));
   }
   return portalBlobs[base] + (hash ? '#' + hash : '');
 }
-function portalAbrir(href, desde) {
+async function portalAbrir(href, desde) {
   const destino = new URL(href, 'https://portal.invalid/' + desde);
   const base = destino.pathname.slice(1);
   const hash = destino.hash.slice(1);
-  if (!(base in PORTAL_PAGINAS)) return;
+  if (!(base in await PORTAL_PAGINAS)) return;
   const sel = hash
     ? `.nav-item[data-src="${base}"][data-hash="${hash}"]`
     : `.nav-item[data-src="${base}"]:not([data-hash])`;
@@ -104,15 +112,15 @@ function portalAbrir(href, desde) {
     navigate(item);
   }
   if (!item || (hash && item.dataset.hash !== hash)) {
-    document.getElementById('frame').src = portalUrl(base, hash);
+    document.getElementById('frame').src = await portalUrl(base, hash);
     currentBase = base;
   }
 }
 </script>
 """
-datos = json.dumps(paginas, ensure_ascii=False).replace("</", "<\\/")
+datos = base64.b64encode(gzip.compress(json.dumps(paginas, ensure_ascii=False).encode(), 9, mtime=0)).decode()
 assert shell.count("frame.src = url;") == 1, "portal/index.html cambió: revisa cómo carga las páginas"
-shell = shell.replace("frame.src = url;", "frame.src = portalUrl(base, hash);")
+shell = shell.replace("frame.src = url;", "portalUrl(base, hash).then(u => { frame.src = u; });")
 marca = "<script>\n  const frame = document.getElementById('frame');"
 assert shell.count(marca) == 1, "portal/index.html cambió: revisa dónde empieza su script"
 shell = shell.replace(marca, NAVEGACION.replace("__PAGINAS__", datos) + marca)
@@ -127,6 +135,8 @@ output.mkdir(exist_ok=True)
 with tarfile.open("piloto.tar.gz", "w:gz") as archive:
     for path in sorted(output.iterdir()):
         archive.add(path, arcname=path.name)
+indice = (output / "index.html").stat().st_size
+assert indice < 524288, f"index.html ocupa {indice} bytes: el servidor no admite más de 524288"
 tamano = Path("piloto.tar.gz").stat().st_size
 assert tamano < 524288, f"piloto.tar.gz ocupa {tamano} bytes: el servidor no admite más de 524288"
-print(f"Portal empaquetado en un solo index.html ({len(paginas)} páginas): piloto.tar.gz, {tamano} bytes")
+print(f"Portal empaquetado en un solo index.html ({len(paginas)} páginas, {indice} bytes): piloto.tar.gz, {tamano} bytes")
