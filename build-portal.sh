@@ -30,6 +30,40 @@ if ! command -v npx >/dev/null; then
     rm -rf "$tmp"
   fi
   export PATH="$node_dir/bin:$PATH"
+  # Node para arm64 necesita libatomic.so.1, que el agente no tiene. Si node no arranca,
+  # se extrae del paquete libatomic1 de Debian 12 (SHA-256 fijado; sólo pide glibc 2.17)
+  # con python3, sin ar ni xz, y se carga con LD_LIBRARY_PATH.
+  if [ "$arch" = arm64 ] && ! node --version >/dev/null 2>&1; then
+    lib_dir="$node_dir/lib-libatomic"
+    if [ ! -f "$lib_dir/libatomic.so.1" ]; then
+      echo "node no arranca: descargando libatomic1 (Debian 12, arm64)"
+      tmp=$(mktemp -d)
+      deb="$tmp/libatomic1.deb"
+      curl -fsSL -o "$deb" "https://deb.debian.org/debian/pool/main/g/gcc-12/libatomic1_12.2.0-14+deb12u1_arm64.deb"
+      echo "1693aa13ce2b30d061a519fc28b77b9bab8c8e45804ced5969d99821e1bc2159  $deb" | sha256sum -c - >/dev/null \
+        || { echo "SHA-256 de libatomic1 incorrecto" >&2; rm -rf "$tmp"; exit 1; }
+      python3 - "$deb" "$tmp/libatomic.so.1" <<'PYDEB'
+import io, sys, tarfile
+data = open(sys.argv[1], "rb").read()
+assert data[:8] == b"!<arch>\n", "no es un .deb"
+pos = 8
+while pos < len(data):
+    name = data[pos:pos + 16].decode().strip().rstrip("/")
+    size = int(data[pos + 48:pos + 58].decode().strip())
+    body = data[pos + 60:pos + 60 + size]
+    if name.startswith("data.tar"):
+        with tarfile.open(fileobj=io.BytesIO(body)) as tar:
+            member = tar.getmember("./usr/lib/aarch64-linux-gnu/libatomic.so.1.2.0")
+            open(sys.argv[2], "wb").write(tar.extractfile(member).read())
+        sys.exit(0)
+    pos += 60 + size + (size % 2)
+sys.exit("data.tar no encontrado en el .deb")
+PYDEB
+      mkdir -p "$lib_dir" && mv "$tmp/libatomic.so.1" "$lib_dir/"
+      rm -rf "$tmp"
+    fi
+    export LD_LIBRARY_PATH="$lib_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+  fi
 fi
 echo "node $(node --version)"
 
